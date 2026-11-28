@@ -9,6 +9,7 @@
 #include "keybinds.h"
 #include "gpu_info.h"
 #include "maintenance.h"
+#include "stfs.h"
 #include <windows.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -116,7 +117,7 @@ namespace
         kShaderCache, kVideoMode, kPopups, kSkipIntro, kAniso, kSaveBackups, kBrightness, kBrightnessValue, kContrast, kContrastValue, kGamma, kGammaValue, kSaturation, kSaturationValue, kAsyncShaders, kShaderPreload, kLanguage,
         kStatus, kPlay, kSaves, kClearShaders, kKeyboard,
         kVsync, kCheckUpdates, kReportBug, kUpdateText, kPrompts,
-        kMonitor, kPadTest, kAchievements,
+        kMonitor, kPadTest, kAchievements, kAddDlc,
         kMenuOpenSaves = 500, kMenuBackup, kMenuImportZip, kMenuImportFolder, kMenuClearShaders, kMenuFreeSpace,
         kKeyFirst = 300,                       // one combo per keybinds action
         kKeysOk = kKeyFirst + wet::keybinds::kActionCount, kKeysReset, kKeysCancel,
@@ -838,6 +839,85 @@ namespace
         return pick;
     }
 
+    // ---- DLC ----
+    // Downloadable content goes in game\hdd\content\45410915\00000002, one folder
+    // per package (named as the package file), with its name for the game's
+    // menus beside it (<folder>.name, UTF-16). The game lists that folder when it
+    // starts. Packages (LIVE / PIRS / CON files) are unpacked there (stfs.h).
+    fs::path DlcFolder() { return s_hddDir / L"content" / L"45410915" / L"00000002"; }
+
+    void AddDlc()
+    {
+        std::vector<wchar_t> buffer(32768, L'\0');
+        OPENFILENAMEW ofn{ sizeof(ofn) };
+        ofn.hwndOwner = s_window;
+        ofn.lpstrFilter = L"Xbox 360 content packages (all files)\0*.*\0";
+        ofn.lpstrFile = buffer.data();
+        ofn.nMaxFile = DWORD(buffer.size());
+        ofn.lpstrTitle = L"Your Fight Night Champion DLC package files (from your Xbox 360's Content folder)";
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
+        if (!GetOpenFileNameW(&ofn))
+            return;
+        // One file: its full path. Several: the folder, then each name.
+        std::vector<fs::path> files;
+        fs::path first = buffer.data();
+        for (const wchar_t* p = buffer.data() + wcslen(buffer.data()) + 1; *p; p += wcslen(p) + 1)
+            files.push_back(first / p);
+        if (files.empty())
+            files.push_back(first);
+
+        SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+        std::wstring added, problems;
+        std::error_code ec;
+        for (const fs::path& file : files)
+        {
+            wet::stfs::Reader package(file);
+            std::wstring name = file.filename().wstring();
+            std::string why;
+            if (!package.Ok())
+                why = package.Info().error;
+            else if (package.Info().titleId != 0x45410915)
+            {
+                char text[96];
+                std::snprintf(text, sizeof text, "it's for another game (title ID %08X)", package.Info().titleId);
+                why = text;
+            }
+            else if (package.Info().contentType == 0x000B0000)
+                why = "it's a title update, which the recomp can't use (it's built from the disc's version)";
+            else if (package.Info().contentType != 0x00000002)
+            {
+                char text[96];
+                std::snprintf(text, sizeof text, "it isn't DLC (content type %08X)", package.Info().contentType);
+                why = text;
+            }
+            if (why.empty())
+            {
+                fs::path to = DlcFolder() / file.filename();
+                fs::remove_all(to, ec);
+                if (package.ExtractTo(to))
+                {
+                    std::u16string shown = package.Info().displayName;
+                    std::ofstream nameFile(DlcFolder() / (file.filename().wstring() + L".name"), std::ios::binary);
+                    for (char16_t c : shown)
+                        nameFile.put(char(c & 0xFF)).put(char(c >> 8));
+                    std::wstring title(shown.begin(), shown.end());
+                    added += L"  \u2022 " + (title.empty() ? name : title) + L"\n";
+                    continue;
+                }
+                why = package.Info().error;
+                fs::remove_all(to, ec);
+            }
+            problems += L"  \u2022 " + name + L": " + std::wstring(why.begin(), why.end()) + L"\n";
+        }
+        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+        std::wstring text;
+        if (!added.empty())
+            text += L"Added:\n" + added + L"\nStart the game (or restart it) to use it.";
+        if (!problems.empty())
+            text += std::wstring(text.empty() ? L"" : L"\n\n") + L"Not added:\n" + problems;
+        MessageBoxW(s_window, text.c_str(), L"Fight Night Launcher - DLC", added.empty() ? MB_ICONWARNING : MB_ICONINFORMATION);
+    }
+
     void OpenSaves()
     {
         std::error_code ec;
@@ -1417,8 +1497,9 @@ namespace
         Check(kShaderPreload, L"Build all cached shaders before starting (slower start)", 362, 244, ini.Get("shader_preload", 0) != 0, 310);
         Check(kPopups, L"Achievement pop-ups", 362, 264, ini.Get("achievement_popups", 1) != 0, 150);
         Check(kSaveBackups, L"Back up saves at start", 517, 264, ini.Get("save_backups", 1) != 0, 155);
-        Make(L"BUTTON", L"Saves ▾", BS_PUSHBUTTON | WS_TABSTOP, 362, 288, 145, 26, kSaves);
-        Make(L"BUTTON", L"Clean up ▾", BS_PUSHBUTTON | WS_TABSTOP, 517, 288, 150, 26, kClearShaders);
+        Make(L"BUTTON", L"Saves ▾", BS_PUSHBUTTON | WS_TABSTOP, 362, 288, 100, 26, kSaves);
+        Make(L"BUTTON", L"Add DLC...", BS_PUSHBUTTON | WS_TABSTOP, 468, 288, 98, 26, kAddDlc);
+        Make(L"BUTTON", L"Clean up ▾", BS_PUSHBUTTON | WS_TABSTOP, 572, 288, 95, 26, kClearShaders);
 
         // Picture (applied with the game's gamma ramp; 0 / 100% = as the game has it)
         Group(L"Picture", 10, 332, 670, 64);
@@ -1486,6 +1567,7 @@ namespace
             case kReportBug: ReportBug(); return 0;
             case kPadTest: OpenPadTest(); return 0;
             case kAchievements: OpenAchievements(); return 0;
+            case kAddDlc: AddDlc(); return 0;
             case IDCANCEL: DestroyWindow(hwnd); return 0;
             }
             break;

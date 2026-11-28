@@ -239,8 +239,9 @@ GUEST_IMPORT(XamContentCreateEx)
         d.fileName.c_str(), flags, result, disposition == 1 ? "created" : disposition == 2 ? "opened" : "failed");
     if (dispPtr)
         St32(dispPtr, disposition);
+    // Downloadable content (type 2) the player added counts as bought: every licence bit.
     if (licPtr && result == ERROR_SUCCESS)
-        St32(licPtr, 0);
+        St32(licPtr, d.type == 2 ? 0xFFFFFFFFu : 0);
     if (!ov)
         return Ret(ctx, result);
     CompleteOverlapped(ov, result, result, disposition);

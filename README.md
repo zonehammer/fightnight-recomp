@@ -21,6 +21,14 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.4
+
+- **DLC.** The launcher's **Add DLC...** button takes your own Fight Night Champion DLC
+  package files (copied from your Xbox 360's `Content` folder, or from a USB stick
+  formatted on the console). Each one is checked and unpacked into
+  `game\hdd\content\45410915\00000002`, and the game finds it the next time it starts.
+  Title updates can't be used: the recomp is built from the disc's own version of the game.
+
 ### What's new in 0.1.3
 
 - **Last Champion Mode fight fixed** (Isaac Frost): it started with an empty ring, no
