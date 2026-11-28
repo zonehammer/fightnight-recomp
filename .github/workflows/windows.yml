@@ -54,8 +54,9 @@ jobs:
           & $cxx --version
           # The runner's Visual Studio can ship a C++ library newer than its own
           # clang-cl ("STL1000: expected Clang 22 or newer"): let them build together.
-          $mismatch = if ('${{ matrix.toolchain }}' -eq 'clang-cl') { '/D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' } else { '' }
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" "-DCMAKE_CXX_FLAGS=$mismatch" -DWET_CI_STUB=ON
+          # (Through CXXFLAGS, which CMake adds to its defaults such as /EHsc.)
+          if ('${{ matrix.toolchain }}' -eq 'clang-cl') { $env:CXXFLAGS = '/D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' }
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" -DWET_CI_STUB=ON
 
       - name: Compile the NVIDIA Image Scaling shader
         if: matrix.toolchain == 'llvm-mingw'
