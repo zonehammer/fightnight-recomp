@@ -21,6 +21,13 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.5
+
+- **DLC now loads.** Added DLC was listed by the game but none of it opened: the
+  runtime cut the packages' 42-character names to 41, so the game looked for folders
+  that don't exist. Custom Legacy fighters using DLC items showed up black with no
+  textures.
+
 ### What's new in 0.1.4
 
 - **DLC.** The launcher's **Add DLC...** button takes your own Fight Night Champion DLC
