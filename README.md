@@ -27,8 +27,10 @@ anything that goes wrong with `fightnight.log` (next to the game's exe).
   runtime cut the packages' 42-character names to 41, so the game looked for folders
   that don't exist. Custom Legacy fighters using DLC items showed up black with no
   textures.
-- **Saving a custom fighter in Legacy Mode no longer crashes.** One of the fighter's
-  text fields can be empty, and the game crashed trying to copy it.
+- **Custom fighters save and load again, with their skin.** The game checks the
+  signature of its custom-boxer save ("Fight Night Champion Boxers") and the check
+  always failed, so saving said "Unable to save", loading said "damaged" or "failed to
+  load", and custom fighters were black in fights. Saving one also no longer crashes.
 
 ### What's new in 0.1.4
 

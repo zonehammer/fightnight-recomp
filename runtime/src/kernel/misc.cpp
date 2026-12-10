@@ -402,9 +402,14 @@ GUEST_IMPORT(XeCryptBnQwBeSigVerify) { Ret(ctx, 1); }
 // XeKeysConsoleSignatureVerification(hash, signature, BOOL* result)
 GUEST_IMPORT(XeKeysConsoleSignatureVerification)
 {
+    // Returns a BOOL, not an NTSTATUS: Fight Night's save check (sub_82C61810)
+    // fails on 0. Returning STATUS_SUCCESS (0) made every signed save - the
+    // custom boxers, "Fight Night Champion Boxers" - fail to save ("Unable to
+    // save"), then fail to load ("damaged" / "failed to load"), and custom
+    // fighters were black in fights.
     if (Arg(ctx, 2))
         St32(Arg(ctx, 2), 1);
-    Ret(ctx, STATUS_SUCCESS);
+    Ret(ctx, 1);
 }
 
 // XeKeysConsolePrivateKeySign(hash, signature_out[0x228])
