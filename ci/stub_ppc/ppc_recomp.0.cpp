@@ -568,3 +568,7 @@ PPC_FUNC_IMPL(__imp__sub_82413DE0) {
 PPC_FUNC_IMPL(__imp__sub_824358C8) {
 	PPC_FUNC_PROLOGUE();
 }
+// std::string from a null char* makes an empty string (fnc_nullstring.cpp).
+PPC_FUNC_IMPL(__imp__sub_822B69D8) {
+	PPC_FUNC_PROLOGUE();
+}
