@@ -5,6 +5,7 @@
 //   <hdd>/content/<title id>/<content type>/<file name>/
 // with the display name kept beside it in <file name>.name (UTF-16LE).
 #include "kernel.h"
+#include "threads.h"
 #include "fs.h"
 #include "log.h"
 #include "module.h"
@@ -288,7 +289,8 @@ GUEST_IMPORT(XamContentDelete)
             result = ERROR_SUCCESS;
         }
     }
-    Log("XamContentDelete(type %08X, \"%s\") -> %u", d.type, d.fileName.c_str(), result);
+    Log("XamContentDelete(type %08X, \"%s\") -> %u stack: %s", d.type, d.fileName.c_str(), result,
+        CurrentGuestStack().c_str());
     Ret(ctx, Finish(Arg(ctx, 2), result));
 }
 
