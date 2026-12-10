@@ -264,6 +264,7 @@ GUEST_IMPORT(XamContentClose)
         result = s_openRoots.erase(root) ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
     }
     UnmountHostFolder(root);
+    Log("XamContentClose(\"%s\") -> %u", root.c_str(), result);
     Ret(ctx, Finish(Arg(ctx, 1), result));
 }
 

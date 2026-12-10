@@ -643,6 +643,8 @@ GUEST_IMPORT(NtReadFile)
         music::GameRead(buffer, uint32_t(got), !f->music.empty());
     }
     uint32_t status = (got == 0 && length > 0) ? STATUS_END_OF_FILE : STATUS_SUCCESS;
+    if (f->guestPath.rfind("rmcsave:", 0) == 0)
+        Log("save read \"%s\": %u of %u bytes -> %08X", f->guestPath.c_str(), uint32_t(got), length, status);
     CompleteIo(ctx, Arg(ctx, 4), Arg(ctx, 1), Arg(ctx, 2), status, uint32_t(got));
     Ret(ctx, status);
 }
@@ -698,6 +700,9 @@ GUEST_IMPORT(NtWriteFile)
         put = std::fwrite(HostPtr(buffer), 1, length, f->fp);
         f->position += put;
     }
+    if (f->guestPath.rfind("rmcsave:", 0) == 0)
+        Log("save write \"%s\" at %llu: %u of %u bytes", f->guestPath.c_str(),
+            (unsigned long long)(f->position - put), uint32_t(put), length);
     CompleteIo(ctx, Arg(ctx, 4), Arg(ctx, 1), Arg(ctx, 2), STATUS_SUCCESS, uint32_t(put));
     Ret(ctx, STATUS_SUCCESS);
 }
