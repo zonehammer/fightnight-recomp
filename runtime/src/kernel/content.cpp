@@ -261,7 +261,12 @@ GUEST_IMPORT(XamContentClose)
     uint32_t result;
     {
         std::lock_guard lock(s_contentLock);
-        result = s_openRoots.erase(root) ? ERROR_SUCCESS : ERROR_FILE_NOT_FOUND;
+        // Closing a root that is already closed succeeds: Fight Night closes
+        // its custom-boxer save (FN_FACE_00) twice after loading it, and a
+        // failure on the second close made it report the save as damaged
+        // (and the custom fighters then had no skin).
+        s_openRoots.erase(root);
+        result = ERROR_SUCCESS;
     }
     UnmountHostFolder(root);
     Log("XamContentClose(\"%s\") -> %u", root.c_str(), result);
