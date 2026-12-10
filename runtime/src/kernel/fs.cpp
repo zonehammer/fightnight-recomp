@@ -646,6 +646,10 @@ GUEST_IMPORT(NtReadFile)
     if (f->guestPath.rfind("rmcsave:", 0) == 0)
         Log("save read \"%s\": %u of %u bytes -> %08X", f->guestPath.c_str(), uint32_t(got), length, status);
     CompleteIo(ctx, Arg(ctx, 4), Arg(ctx, 1), Arg(ctx, 2), status, uint32_t(got));
+    // Same as an overlapped save write (see NtWriteFile): pending on a real
+    // console, and the save system checks GetLastError() for ERROR_IO_PENDING.
+    if (status == STATUS_SUCCESS && Arg(ctx, 1) && f->guestPath.rfind("rmcsave:", 0) == 0)
+        return Ret(ctx, STATUS_PENDING);
     Ret(ctx, status);
 }
 
@@ -704,6 +708,16 @@ GUEST_IMPORT(NtWriteFile)
         Log("save write \"%s\" at %llu: %u of %u bytes", f->guestPath.c_str(),
             (unsigned long long)(f->position - put), uint32_t(put), length);
     CompleteIo(ctx, Arg(ctx, 4), Arg(ctx, 1), Arg(ctx, 2), STATUS_SUCCESS, uint32_t(put));
+    // An overlapped save write (WriteFile with an OVERLAPPED event) is pending
+    // on a real console: WriteFile then returns FALSE with ERROR_IO_PENDING and
+    // the save system (sub_82B367A8) reads GetLastError() without checking the
+    // return value - 997 means "in progress, wait for the event". Finished at
+    // once, WriteFile returned TRUE and left a stale last error, which the
+    // boxer save took as a failure ("Unable to save Fight Night Champion
+    // Boxers"). The I/O is already complete and the event set; the status
+    // block holds STATUS_SUCCESS, so the wait that follows ends at once.
+    if (Arg(ctx, 1) && f->guestPath.rfind("rmcsave:", 0) == 0)
+        return Ret(ctx, STATUS_PENDING);
     Ret(ctx, STATUS_SUCCESS);
 }
 

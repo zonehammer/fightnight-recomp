@@ -91,6 +91,10 @@ namespace wet::options
     std::string MusicFolder();  // empty = "music" next to the game
     void SetMusicFolder(const std::string& v);
     // Straight to the title screen: no logo / legal movies (kernel/fs.cpp).
+    bool CheatInfiniteStamina();
+    void SetCheatInfiniteStamina(bool v);
+    bool CheatOneHitKo();
+    void SetCheatOneHitKo(bool v);
     bool SkipIntro();
     void SetSkipIntro(bool v);
     // 16x anisotropic filtering for everything the game samples (Xenia's override).

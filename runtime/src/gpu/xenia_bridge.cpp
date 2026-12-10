@@ -903,6 +903,21 @@ namespace
             ImGui::PopTextWrapPos();
         }
 
+#if GAME_FNC
+        void TabCheats()
+        {
+            if (!BeginRows("cheats"))
+                return;
+            bool stamina = wet::options::CheatInfiniteStamina();
+            if (RowCheck("Infinite stamina", &stamina, "Your fighter's stamina stays full."))
+                wet::options::SetCheatInfiniteStamina(stamina);
+            bool ko = wet::options::CheatOneHitKo();
+            if (RowCheck("One-hit KO", &ko, "The opponent goes down to the first punch that lands."))
+                wet::options::SetCheatOneHitKo(ko);
+            ImGui::EndTable();
+        }
+#endif
+
         void TabGeneral()
         {
             if (!BeginRows("general"))
@@ -1317,6 +1332,9 @@ namespace
                 if (ImGui::BeginTabItem("Performance")) { ImGui::Spacing(); TabPerformance(); ImGui::EndTabItem(); }
                 if (ImGui::BeginTabItem("Controls")) { ImGui::Spacing(); TabControls(); ImGui::EndTabItem(); }
                 if (ImGui::BeginTabItem("Achievements")) { ImGui::Spacing(); DrawAchievements(scale); ImGui::EndTabItem(); }
+#if GAME_FNC
+                if (ImGui::BeginTabItem("Cheats")) { ImGui::Spacing(); TabCheats(); ImGui::EndTabItem(); }
+#endif
                 ImGui::EndTabBar();
             }
 

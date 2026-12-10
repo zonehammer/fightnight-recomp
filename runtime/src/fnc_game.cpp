@@ -77,6 +77,60 @@ PPC_FUNC(sub_826BED10)
     s_recolouring--;
 }
 
+
+// Cheats (overlay, Cheats tab). Each fighter's health and stamina live in a
+// 0x160-byte object (vtable 0x820331D0, constructor sub_823C5A48): +0x0C the
+// fighter index (0 = the player, 1 = the opponent), then floats +0x10 health,
+// +0x14 stamina, +0x18 max health, +0x1C max stamina (1.0 = full). The
+// constructor records each one; every frame the enabled cheats are applied to
+// those still alive (the vtable is checked first).
+namespace
+{
+    constexpr uint32_t kFighterVtable = 0x820331D0;
+    std::atomic<uint32_t> s_fighters[8]{};
+    std::atomic<uint32_t> s_fighterNext{0};
+
+    float LdF(uint8_t* base, uint32_t a) { uint32_t u = PPC_LOAD_U32(a); float f; std::memcpy(&f, &u, 4); return f; }
+    void StF(uint8_t* base, uint32_t a, float f) { uint32_t u; std::memcpy(&u, &f, 4); PPC_STORE_U32(a, u); }
+}
+
+extern "C" void __imp__sub_823C5A48(PPCContext& ctx, uint8_t* base);
+PPC_FUNC(sub_823C5A48)
+{
+    uint32_t obj = ctx.r3.u32;
+    __imp__sub_823C5A48(ctx, base);
+    for (auto& slot : s_fighters)
+        if (slot.load() == obj)
+            return;
+    s_fighters[s_fighterNext++ % 8] = obj;
+}
+
+static void CheatTick()
+{
+    const bool stamina = options::CheatInfiniteStamina(), ko = options::CheatOneHitKo();
+    if (!stamina && !ko)
+        return;
+    uint8_t* base = g_mem.base;
+    for (auto& slot : s_fighters)
+    {
+        uint32_t obj = slot.load();
+        if (!obj || PPC_LOAD_U32(obj) != kFighterVtable)
+            continue;
+        uint32_t index = PPC_LOAD_U32(obj + 0x0C);
+        if (index == 0 && stamina)
+        {
+            StF(base, obj + 0x1C, 1.0f);
+            StF(base, obj + 0x14, 1.0f);
+        }
+        else if (index == 1 && ko)
+        {
+            // Almost no health left: the next punch that lands knocks them out.
+            if (LdF(base, obj + 0x18) > 0.05f) StF(base, obj + 0x18, 0.05f);
+            if (LdF(base, obj + 0x10) > 0.05f) StF(base, obj + 0x10, 0.05f);
+        }
+    }
+}
+
 namespace wet::fnc
 {
     void CamTraceTick();   // fnc_camtrace.cpp (test build)
@@ -85,10 +139,13 @@ namespace wet::fnc
     void FrameTick()
     {
         CamTraceTick();
+        CheatTick();
+        // Render-to-texture results are copied back into guest memory all the
+        // time: besides kit recolouring, custom boxers' skin is drawn on the
+        // GPU and read by the CPU when a fight loads; without the copy it read
+        // blank memory and custom fighters were black. Costs little at 30 FPS.
         static bool readback = false;
-        bool want = s_recolouring.load() > 0 || os::MonotonicNs() - s_recolourEndNs.load() < 10000000000ull;
-        if (s_recolourEndNs.load() == 0 && s_recolouring.load() == 0)
-            want = false;
+        bool want = true;
         if (want != readback)
         {
             readback = want;

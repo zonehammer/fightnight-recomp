@@ -31,7 +31,7 @@ namespace wet::options
         std::atomic<bool> s_inCutscene{ false };
         std::atomic<int> s_videoMode{ 1 };
         int s_scale = 1, s_scaleRunning = 1;
-        std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ 0 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 };
+        std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ 0 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_cheatStamina{ 0 }, s_cheatKo{ 0 };
         constexpr const char* kFile = "fightnight.ini";
         // Mouse button bindings: left, right, middle, back (X1), forward (X2).
         constexpr const char* kMouseKeys[5] = { "mouse_left", "mouse_right", "mouse_middle", "mouse_back", "mouse_forward" };
@@ -189,6 +189,12 @@ namespace wet::options
             std::fprintf(f, "# hair_colour: Rubi's hair - 0 original, 1 blonde, 2 platinum, 3 red, 4 pink, 5 blue, 6 purple, 7 green, 8 brown\n");
             std::fprintf(f, "hair_colour = %d\n", s_hair.load());
 #endif
+#if GAME_FNC
+            std::fprintf(f, "# cheat_infinite_stamina: 1 = your fighter's stamina never drops\n");
+            std::fprintf(f, "cheat_infinite_stamina = %d\n", s_cheatStamina.load());
+            std::fprintf(f, "# cheat_one_hit_ko: 1 = the opponent goes down to the first punch that lands\n");
+            std::fprintf(f, "cheat_one_hit_ko = %d\n", s_cheatKo.load());
+#endif
             std::fprintf(f, "# skip_intro: 1 = straight to the title screen (no logo / legal movies at startup)\n");
             std::fprintf(f, "skip_intro = %d\n", s_skipIntro.load());
             std::fprintf(f, "# anisotropic_filtering: 1 = 16x (sharper floors and walls at an angle), 0 = as the game sets it\n");
@@ -324,6 +330,8 @@ namespace wet::options
                 else if (!std::strcmp(key, "mouse_direct")) s_mouseDirect = value != 0;
                 else if (!std::strcmp(key, "mouse_native")) s_mouseNative = value != 0;
                 else if (!std::strcmp(key, "skip_intro")) s_skipIntro = value != 0;
+                else if (!std::strcmp(key, "cheat_infinite_stamina")) s_cheatStamina = value != 0;
+                else if (!std::strcmp(key, "cheat_one_hit_ko")) s_cheatKo = value != 0;
                 else if (!std::strcmp(key, "music_mode")) s_musicMode = Clamp(value, 0, 2);
                 else if (!std::strcmp(key, "outfit_colour")) s_outfit = Clamp(value, 0, 7);
                 else if (!std::strcmp(key, "hair_colour")) s_hair = Clamp(value, 0, 8);
@@ -479,6 +487,10 @@ namespace wet::options
         return !forcedOff && s_skipIntro.load(std::memory_order_relaxed) != 0;
     }
     void SetSkipIntro(bool v) { s_skipIntro = v; Save(); }
+    bool CheatInfiniteStamina() { return s_cheatStamina.load(std::memory_order_relaxed) != 0; }
+    void SetCheatInfiniteStamina(bool v) { s_cheatStamina = v; Save(); }
+    bool CheatOneHitKo() { return s_cheatKo.load(std::memory_order_relaxed) != 0; }
+    void SetCheatOneHitKo(bool v) { s_cheatKo = v; Save(); }
     int OutfitColour() { return s_outfit.load(std::memory_order_relaxed); }
     void SetOutfitColour(int v) { s_outfit = Clamp(v, 0, 7); Save(); }
     int HairColour() { return s_hair.load(std::memory_order_relaxed); }
