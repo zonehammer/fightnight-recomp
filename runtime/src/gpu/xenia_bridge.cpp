@@ -1242,6 +1242,8 @@ namespace
                 wet::options::SetRefreshGpuMemory(refresh);
                 xe::gpu::d3d12::wet_refresh_memory_every_frame = refresh;
             }
+#endif
+#if GAME_WET || GAME_FNC
             bool rov = wet::options::Rov();
             if (RowCheck("ROV render path (restart)", &rov,
                          "Emulates the console's video memory without render target copies. Can be faster or slower: compare FPS. Needs a restart."))

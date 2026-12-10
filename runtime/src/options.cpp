@@ -123,7 +123,7 @@ namespace wet::options
             std::fprintf(f, "# gpu_wait: 1 = the render thread sleeps while waiting for the GPU (less CPU), 0 = spins like the console\n");
             std::fprintf(f, "gpu_wait = %d\n", s_gpuWait.load());
 #endif
-#if GAME_WET
+#if GAME_WET || GAME_FNC
             std::fprintf(f, "# rov: 1 = emulate the console's EDRAM with rasterizer-ordered views (no render target copies; may be faster or slower), 0 = render targets; needs a restart\n");
             std::fprintf(f, "rov = %d\n", s_rov.load());
 #endif
@@ -377,7 +377,9 @@ namespace wet::options
         s_filmGrain = 100;
         s_fov = 90;
         s_refreshGpuMemory = false;
+#if !GAME_FNC
         s_rov = false;
+#endif
         s_gpuWait = false;
 #endif
         if (const char* v = std::getenv("WET_FPS"))

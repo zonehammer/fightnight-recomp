@@ -119,8 +119,11 @@ static void CheatTick()
         uint32_t index = PPC_LOAD_U32(obj + 0x0C);
         if (index == 0 && stamina)
         {
-            StF(base, obj + 0x1C, 1.0f);
-            StF(base, obj + 0x14, 1.0f);
+            // +0x14 is recomputed from the copies the game actually works
+            // with (+0x4C, +0x6C..+0x74, +0x80 in the memory dumps), so all
+            // of them are refilled, with max stamina (+0x1C).
+            for (uint32_t off : { 0x14u, 0x1Cu, 0x4Cu, 0x6Cu, 0x70u, 0x74u, 0x80u })
+                StF(base, obj + off, 1.0f);
         }
         else if (index == 1 && ko)
         {
