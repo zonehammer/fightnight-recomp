@@ -7,6 +7,7 @@
 #include "os.h"
 #include "ppc_context.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstring>
@@ -105,31 +106,84 @@ PPC_FUNC(sub_823C5A48)
     s_fighters[s_fighterNext++ % 8] = obj;
 }
 
+// The opponent's health (+0x10) and max health (+0x18) as last seen, per
+// fighter object, for the cheats that change how much they go down or up.
+namespace
+{
+    struct Seen { uint32_t obj = 0; float health = -1, maxHealth = -1; };
+    Seen s_seen[8];
+
+    // Super punch: each drop is made 4x as big. No recovery: no rise at all.
+    float Adjust(float now, float before, bool super, bool noRecovery)
+    {
+        if (before < 0)
+            return now;
+        if (super && now < before)
+            now = std::max(0.0f, now - 3.0f * (before - now));
+        if (noRecovery && now > before)
+            now = before;
+        return now;
+    }
+}
+
 static void CheatTick()
 {
-    const bool stamina = options::CheatInfiniteStamina(), ko = options::CheatOneHitKo();
-    if (!stamina && !ko)
-        return;
-    uint8_t* base = g_mem.base;
-    for (auto& slot : s_fighters)
+    using options::Cheat;
+    const bool stamina = options::CheatInfiniteStamina(), ko = options::CheatOneHitKo(),
+               health = options::CheatOn(Cheat::InfiniteHealth), super = options::CheatOn(Cheat::SuperPunch),
+               weak = options::CheatOn(Cheat::WeakOpponent), noRecovery = options::CheatOn(Cheat::NoOpponentRecovery);
+    if (!stamina && !ko && !health && !super && !weak && !noRecovery)
     {
-        uint32_t obj = slot.load();
+        for (auto& seen : s_seen)
+            seen = {};
+        return;
+    }
+    // +0x14 (stamina) is recomputed from the copies the game actually works
+    // with (+0x4C, +0x6C..+0x74, +0x80 in the memory dumps), so all of them
+    // are set, with max stamina (+0x1C).
+    static const uint32_t kStamina[] = { 0x14u, 0x1Cu, 0x4Cu, 0x6Cu, 0x70u, 0x74u, 0x80u };
+    uint8_t* base = g_mem.base;
+    for (int i = 0; i < 8; i++)
+    {
+        uint32_t obj = s_fighters[i].load();
+        Seen& seen = s_seen[i];
         if (!obj || PPC_LOAD_U32(obj) != kFighterVtable)
+        {
+            seen = {};
             continue;
-        uint32_t index = PPC_LOAD_U32(obj + 0x0C);
-        if (index == 0 && stamina)
-        {
-            // +0x14 is recomputed from the copies the game actually works
-            // with (+0x4C, +0x6C..+0x74, +0x80 in the memory dumps), so all
-            // of them are refilled, with max stamina (+0x1C).
-            for (uint32_t off : { 0x14u, 0x1Cu, 0x4Cu, 0x6Cu, 0x70u, 0x74u, 0x80u })
-                StF(base, obj + off, 1.0f);
         }
-        else if (index == 1 && ko)
+        if (seen.obj != obj)
+            seen = { obj };
+        uint32_t index = PPC_LOAD_U32(obj + 0x0C);
+        if (index == 0)
         {
-            // Almost no health left: the next punch that lands knocks them out.
-            if (LdF(base, obj + 0x18) > 0.05f) StF(base, obj + 0x18, 0.05f);
-            if (LdF(base, obj + 0x10) > 0.05f) StF(base, obj + 0x10, 0.05f);
+            if (stamina)
+                for (uint32_t off : kStamina)
+                    StF(base, obj + off, 1.0f);
+            if (health)
+            {
+                StF(base, obj + 0x18, 1.0f);
+                StF(base, obj + 0x10, 1.0f);
+            }
+        }
+        else if (index == 1)
+        {
+            if (weak)
+                for (uint32_t off : kStamina)
+                    if (LdF(base, obj + off) > 0.25f)
+                        StF(base, obj + off, 0.25f);
+            float h = Adjust(LdF(base, obj + 0x10), seen.health, super, noRecovery);
+            float m = Adjust(LdF(base, obj + 0x18), seen.maxHealth, super, noRecovery);
+            if (ko)
+            {
+                // Almost no health left: the next punch that lands knocks them out.
+                h = std::min(h, 0.05f);
+                m = std::min(m, 0.05f);
+            }
+            if (h != LdF(base, obj + 0x10)) StF(base, obj + 0x10, h);
+            if (m != LdF(base, obj + 0x18)) StF(base, obj + 0x18, m);
+            seen.health = h;
+            seen.maxHealth = m;
         }
     }
 }

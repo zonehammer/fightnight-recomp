@@ -40,6 +40,7 @@
 #include <thread>
 #include <vector>
 
+#include "look.h"
 #include "maintenance.h"
 
 namespace fs = std::filesystem;
@@ -52,7 +53,8 @@ namespace
     enum
     {
         kIso = 100, kIsoBrowse, kDir, kDirBrowse, kInstall, kStatus, kProgress, kLog, kShortcut, kPlay,
-        kFromIso, kFromFolder, kCleanup, kDeleteIso, kDetails, kSourceGroup, kSourceNote, kFree
+        kFromIso, kFromFolder, kCleanup, kDeleteIso, kDetails, kSourceGroup, kSourceNote, kFree, kWhereHeading,
+        kOptionsHeading, kIntro
     };
 
     HWND s_window;
@@ -694,7 +696,7 @@ namespace
     // The window, with or without the detailed log.
     void Layout()
     {
-        RECT r{ 0, 0, 640, s_showLog ? 660 : 422 };
+        RECT r{ 0, 0, 640, s_showLog ? 716 : 478 };
         AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
         SetWindowPos(s_window, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
         ShowWindow(Item(kLog), s_showLog ? SW_SHOW : SW_HIDE);
@@ -802,6 +804,73 @@ namespace
         SendMessageW(log, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>((line + L"\r\n").c_str()));
     }
 
+
+    // ---- The look: Fight Night Champion's menus (look.h) -------------------
+    namespace look
+    {
+        using namespace fnlook;
+        constexpr int kHeader = 84, kBar = 4;   // header band height, red bar under it
+        HBRUSH s_bg, s_field;
+        HFONT s_display, s_displaySmall, s_heading, s_button;
+
+        void Init()
+        {
+            s_bg = BgBrush();
+            s_field = FieldBrush();
+            s_display = DisplayFont(34);
+            s_displaySmall = Font({ L"Bahnschrift SemiBold SemiConden", L"Bahnschrift SemiBold", L"Bahnschrift", L"Arial" }, 14, FW_SEMIBOLD);
+            s_heading = HeadingFont(15);
+            s_button = HeadingFont(15);
+        }
+
+        // The header band: the icon, "FIGHT NIGHT" in white and "CHAMPION" in
+        // gold, "RECOMPILED · SETUP" under it, then the red bar with a slanted
+        // white cut, as on the game's own screens. Section headings get a thin
+        // line running from their text to the edge.
+        void Paint(HWND w, HDC dc, std::initializer_list<int> headings)
+        {
+            RECT client;
+            GetClientRect(w, &client);
+            const int width = client.right;
+            for (int y = 0; y < kHeader; y++)   // dark gradient, lighter at the top
+            {
+                int v = 28 - (18 * y) / kHeader;
+                Fill(dc, 0, y, width, y + 1, RGB(v, v, v + 3));
+            }
+            DrawIconEx(dc, 18, 18, LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1)), 48, 48, 0, nullptr, DI_NORMAL);
+            SetBkMode(dc, TRANSPARENT);
+            HGDIOBJ old = SelectObject(dc, s_display);
+            SetTextColor(dc, kText);
+            const wchar_t* first = L"FIGHT NIGHT ";
+            TextOutW(dc, 80, 10, first, int(wcslen(first)));
+            SIZE size{};
+            GetTextExtentPoint32W(dc, first, int(wcslen(first)), &size);
+            SetTextColor(dc, kGold);
+            TextOutW(dc, 80 + size.cx, 10, L"CHAMPION", 8);
+            SelectObject(dc, s_displaySmall);
+            SetTextColor(dc, kDim);
+            std::wstring sub = L"RECOMPILED   \u00B7   SETUP   \u00B7   v";
+            std::string version = WET_VERSION;
+            sub += std::wstring(version.begin(), std::find(version.begin(), version.end(), ' '));
+            TextOutW(dc, 82, 52, sub.c_str(), int(sub.size()));
+            RedBar(dc, width, kHeader, kBar, 114, 26, 10);
+
+            SelectObject(dc, s_heading);
+            for (int id : headings)
+            {
+                HWND h = GetDlgItem(w, id);
+                RECT r;
+                GetWindowRect(h, &r);
+                MapWindowPoints(nullptr, w, reinterpret_cast<POINT*>(&r), 2);
+                int y = (r.top + r.bottom) / 2;
+                Fill(dc, r.right + 8, y, width - 12, y + 1, kFieldLine);
+            }
+            SelectObject(dc, old);
+        }
+
+        void DrawButton(const DRAWITEMSTRUCT& d, bool primary, bool gold) { fnlook::DrawButton(d, primary, gold, s_font, s_button); }
+    }
+
     LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         switch (msg)
@@ -857,14 +926,40 @@ namespace
         case WM_APP_PROGRESS:
             SetProgress(int(wp));
             return 0;
+        case WM_PAINT:
+        {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            look::Paint(hwnd, dc, { kSourceGroup, kWhereHeading, kOptionsHeading });
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_CTLCOLOREDIT:
         case WM_CTLCOLORSTATIC:
-            if (HWND(lp) == Item(kSourceNote) || HWND(lp) == Item(kFree))
-            {
-                SetTextColor(HDC(wp), GetSysColor(COLOR_GRAYTEXT));
-                SetBkMode(HDC(wp), TRANSPARENT);
-                return LRESULT(GetSysColorBrush(COLOR_BTNFACE));
-            }
-            break;
+        {
+            HDC dc = HDC(wp);
+            HWND c = HWND(lp);
+            bool field = msg == WM_CTLCOLOREDIT || c == Item(kLog) || c == Item(kIso) || c == Item(kDir);
+            int id = GetDlgCtrlID(c);
+            COLORREF text = look::kText;
+            if (id == kSourceNote || id == kFree || id == kIntro)
+                text = look::kDim;
+            else if (id == kSourceGroup || id == kWhereHeading || id == kOptionsHeading)
+                text = look::kGold;
+            else if (id == kLog)
+                text = RGB(190, 192, 198);
+            if (!IsWindowEnabled(c))
+                text = RGB(96, 98, 104);
+            SetTextColor(dc, text);
+            SetBkColor(dc, field ? look::kField : look::kBg);
+            return LRESULT(field ? look::s_field : look::s_bg);
+        }
+        case WM_DRAWITEM:
+        {
+            const auto& d = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+            look::DrawButton(d, d.CtlID == kInstall || d.CtlID == kPlay, d.CtlID == kPlay);
+            return TRUE;
+        }
         case WM_CLOSE:
             if (s_busy && MessageBoxW(hwnd, L"Setup is still running. Stop it?", kTitle, MB_YESNO | MB_ICONQUESTION) != IDYES)
                 return 0;
@@ -913,7 +1008,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
+    look::Init();
+    wc.hbrBackground = look::s_bg;
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     wc.lpszClassName = L"FightNightSetup";
     RegisterClassW(&wc);
@@ -930,57 +1026,67 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 
     s_window = CreateWindowW(L"FightNightSetup", kTitle, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
                              CW_USEDEFAULT, CW_USEDEFAULT, 100, 100, nullptr, nullptr, instance, nullptr);
-    LOGFONTW title = ncm.lfMessageFont;
-    title.lfHeight = title.lfHeight * 3 / 2;
-    title.lfWeight = FW_BOLD;
-    s_titleFont = CreateFontIndirectW(&title);
-
-    // Header: the icon, the name and what Setup does.
-    HWND icon = Make(L"STATIC", L"", SS_ICON, 16, 12, 48, 48, 0);
-    SendMessageW(icon, STM_SETICON,
-                 WPARAM(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, 48, 48, LR_DEFAULTCOLOR)), 0);
-    HWND name = Make(L"STATIC", L"Fight Night Champion Recompiled Setup", 0, 76, 14, 540, 26, 0);
-    SendMessageW(name, WM_SETFONT, WPARAM(s_titleFont), TRUE);
+    // Header: painted in WM_PAINT (look::Paint); what Setup does under it.
     Make(L"STATIC",
          L"Builds the game from your own copy of Fight Night Champion. The build tools are downloaded if they aren't installed; "
          L"nothing from the game is downloaded.",
-         0, 76, 40, 548, 32, 0);
+         0, 16, 96, 608, 32, kIntro);
 
     // 1. The game
-    Make(L"BUTTON", L"Your copy of Fight Night Champion", BS_GROUPBOX, 12, 78, 616, 96, kSourceGroup);
-    HWND fromIso = Make(L"BUTTON", L"Disc image (.iso)", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 28, 98, 150, 20, kFromIso);
-    Make(L"BUTTON", L"Extracted disc folder", BS_AUTORADIOBUTTON, 190, 98, 190, 20, kFromFolder);
+    Make(L"STATIC", L"YOUR COPY OF FIGHT NIGHT CHAMPION", 0, 16, 134, 600, 20, kSourceGroup);
+    HWND fromIso = Make(L"BUTTON", L"Disc image (.iso)", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 28, 154, 150, 20, kFromIso);
+    Make(L"BUTTON", L"Extracted disc folder", BS_AUTORADIOBUTTON, 190, 154, 190, 20, kFromFolder);
     SendMessageW(fromIso, BM_SETCHECK, BST_CHECKED, 0);
-    Make(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP, 28, 122, 488, 23, kIso);
-    Make(L"BUTTON", L"Browse...", WS_TABSTOP, 524, 121, 88, 25, kIsoBrowse);
-    Make(L"STATIC", L"", 0, 28, 150, 588, 18, kSourceNote);
+    Make(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP | WS_GROUP, 28, 178, 488, 23, kIso);
+    Make(L"BUTTON", L"Browse...", BS_OWNERDRAW | WS_TABSTOP, 524, 177, 88, 25, kIsoBrowse);
+    Make(L"STATIC", L"", 0, 28, 206, 588, 18, kSourceNote);
 
     // 2. Where
-    Make(L"BUTTON", L"Install folder", BS_GROUPBOX, 12, 182, 616, 74, 0);
+    Make(L"STATIC", L"INSTALL FOLDER", 0, 16, 238, 600, 20, kWhereHeading);
     Make(L"EDIT", (s_updateMode ? updateRoot : DefaultFolder()).c_str(), WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 28,
-         204, 488, 23, kDir);
-    Make(L"BUTTON", L"Browse...", WS_TABSTOP, 524, 203, 88, 25, kDirBrowse);
-    Make(L"STATIC", L"", 0, 28, 232, 588, 18, kFree);
+         260, 488, 23, kDir);
+    Make(L"BUTTON", L"Browse...", BS_OWNERDRAW | WS_TABSTOP, 524, 259, 88, 25, kDirBrowse);
+    Make(L"STATIC", L"", 0, 28, 288, 588, 18, kFree);
 
     // 3. Options
-    Make(L"BUTTON", L"When it's done", BS_GROUPBOX, 12, 264, 616, 86, 0);
-    HWND sc = Make(L"BUTTON", L"Add a desktop shortcut to the launcher", BS_AUTOCHECKBOX | WS_TABSTOP, 28, 284, 580, 20, kShortcut);
+    Make(L"STATIC", L"WHEN IT'S DONE", 0, 16, 320, 600, 20, kOptionsHeading);
+    HWND sc = Make(L"BUTTON", L"Add a desktop shortcut to the launcher", BS_AUTOCHECKBOX | WS_TABSTOP, 28, 340, 580, 20, kShortcut);
     SendMessageW(sc, BM_SETCHECK, BST_CHECKED, 0);
     Make(L"BUTTON",
          L"Free up space: delete the build tools and leftovers (2-4 GB; the next update gets them again and takes longer)",
-         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 304, 590, 20, kCleanup);
+         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 360, 590, 20, kCleanup);
     Make(L"BUTTON", L"Delete the disc image once it's extracted (the game doesn't need it)",
-         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 324, 580, 20, kDeleteIso);
+         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 380, 580, 20, kDeleteIso);
 
     // Progress and buttons
-    Make(L"STATIC", L"Ready.", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 12, 364, 410, 20, kStatus);
-    Make(L"BUTTON", L"Play", WS_TABSTOP, 434, 359, 90, 28, kPlay);
+    Make(L"STATIC", L"Ready.", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 12, 420, 410, 20, kStatus);
+    Make(L"BUTTON", L"Play", BS_OWNERDRAW | WS_TABSTOP, 434, 415, 90, 28, kPlay);
     ShowWindow(Item(kPlay), SW_HIDE);
-    Make(L"BUTTON", L"Install", BS_DEFPUSHBUTTON | WS_TABSTOP, 530, 359, 98, 28, kInstall);
-    Make(PROGRESS_CLASSW, L"", 0, 12, 394, 504, 16, kProgress);
-    Make(L"BUTTON", L"Show details", WS_TABSTOP, 524, 390, 104, 24, kDetails);
-    Make(L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 12, 422, 616, 228, kLog);
+    Make(L"BUTTON", L"Install", BS_OWNERDRAW | WS_TABSTOP, 530, 415, 98, 28, kInstall);
+    Make(PROGRESS_CLASSW, L"", 0, 12, 450, 504, 16, kProgress);
+    Make(L"BUTTON", L"Show details", BS_OWNERDRAW | WS_TABSTOP, 524, 446, 104, 24, kDetails);
+    Make(L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 12, 478, 616, 228, kLog);
     SendMessageW(Item(kLog), EM_SETLIMITTEXT, 0, 0);
+    for (int id : { kSourceGroup, kWhereHeading, kOptionsHeading })
+    {
+        // Just as wide as the text: look::Paint draws a line on from there.
+        HWND h = Item(id);
+        SendMessageW(h, WM_SETFONT, WPARAM(look::s_heading), TRUE);
+        HDC dc = GetDC(h);
+        HGDIOBJ old = SelectObject(dc, look::s_heading);
+        wchar_t text[128];
+        int n = GetWindowTextW(h, text, 128);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, text, n, &size);
+        SelectObject(dc, old);
+        ReleaseDC(h, dc);
+        SetWindowPos(h, nullptr, 0, 0, size.cx + 2, 20, SWP_NOMOVE | SWP_NOZORDER);
+    }
+    for (int id : { kFromIso, kFromFolder, kShortcut, kCleanup, kDeleteIso, kProgress })
+        look::Unthemed(Item(id));
+    SendMessageW(Item(kProgress), PBM_SETBARCOLOR, 0, LPARAM(look::kGold));
+    SendMessageW(Item(kProgress), PBM_SETBKCOLOR, 0, LPARAM(look::kField));
+    look::DarkTitleBar(s_window);
     UpdateSourceChoice();
     UpdateFreeSpace();
     Layout();

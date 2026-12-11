@@ -803,9 +803,17 @@ namespace
             st.ItemInnerSpacing = ImVec2(6, 4);
             st.WindowTitleAlign = ImVec2(0.0f, 0.5f);
             ImVec4* c = st.Colors;
+#if GAME_FNC
+            // Fight Night Champion's menus: near-black panels, the EA SPORTS red
+            // bar, and the game's orange-gold for whatever is picked.
+            const ImVec4 bg(0.067f, 0.067f, 0.075f, 0.97f), panel(0.122f, 0.125f, 0.141f, 1.0f),
+                panelHi(0.18f, 0.18f, 0.2f, 1.0f), accent(0.784f, 0.063f, 0.18f, 1.0f), accentHi(0.95f, 0.64f, 0.11f, 1.0f),
+                text(0.93f, 0.93f, 0.93f, 1.0f), dim(0.56f, 0.565f, 0.59f, 1.0f);
+#else
             const ImVec4 bg(0.075f, 0.08f, 0.095f, 0.97f), panel(0.13f, 0.14f, 0.16f, 1.0f),
                 panelHi(0.19f, 0.2f, 0.23f, 1.0f), accent(0.78f, 0.16f, 0.17f, 1.0f), accentHi(0.9f, 0.24f, 0.24f, 1.0f),
                 text(0.92f, 0.92f, 0.93f, 1.0f), dim(0.56f, 0.58f, 0.62f, 1.0f);
+#endif
             c[ImGuiCol_Text] = text;
             c[ImGuiCol_TextDisabled] = dim;
             c[ImGuiCol_WindowBg] = bg;
@@ -839,6 +847,18 @@ namespace
             c[ImGuiCol_ScrollbarGrabHovered] = panelHi;
             c[ImGuiCol_ScrollbarGrabActive] = accent;
             c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.55f);
+#if GAME_FNC
+            c[ImGuiCol_SliderGrab] = accentHi;
+            c[ImGuiCol_SliderGrabActive] = ImVec4(1.0f, 0.75f, 0.3f, 1.0f);
+            c[ImGuiCol_PlotHistogram] = accentHi;
+            c[ImGuiCol_TextSelectedBg] = ImVec4(0.95f, 0.64f, 0.11f, 0.35f);
+#endif
+#if GAME_FNC
+            st.WindowRounding = 0;   // square panels, like the game's menus
+            st.FrameRounding = 3;
+            st.TabRounding = 2;
+            st.GrabRounding = 3;
+#endif
             st.ScaleAllSizes(scale / 1.5f);
         }
 
@@ -906,14 +926,30 @@ namespace
 #if GAME_FNC
         void TabCheats()
         {
+            using wet::options::Cheat;
+            ImGui::TextDisabled("YOUR FIGHTER");
             if (!BeginRows("cheats"))
                 return;
             bool stamina = wet::options::CheatInfiniteStamina();
             if (RowCheck("Infinite stamina", &stamina, "Your fighter's stamina stays full."))
                 wet::options::SetCheatInfiniteStamina(stamina);
+            auto cheat = [](const char* label, Cheat c, const char* help) {
+                bool on = wet::options::CheatOn(c);
+                if (RowCheck(label, &on, help))
+                    wet::options::SetCheat(c, on);
+            };
+            cheat("Infinite health", Cheat::InfiniteHealth, "Your fighter's health stays full: you can't be knocked out.");
+            cheat("Super punch", Cheat::SuperPunch, "Every punch you land does 4x damage.");
+            ImGui::EndTable();
+            ImGui::Spacing();
+            ImGui::TextDisabled("OPPONENT");
+            if (!BeginRows("cheats2"))
+                return;
             bool ko = wet::options::CheatOneHitKo();
             if (RowCheck("One-hit KO", &ko, "The opponent goes down to the first punch that lands."))
                 wet::options::SetCheatOneHitKo(ko);
+            cheat("Weak opponent", Cheat::WeakOpponent, "The opponent's stamina stays low: slower, weaker punches.");
+            cheat("No recovery", Cheat::NoOpponentRecovery, "The opponent gets no health back, not even between rounds.");
             ImGui::EndTable();
         }
 #endif
@@ -1311,6 +1347,55 @@ namespace
             DrawKeyboard();
         }
 
+#if GAME_FNC
+        // The panel's header, like the game's own screens: "FIGHT NIGHT" in
+        // white and "CHAMPION" in the menus' orange-gold on a dark band, the
+        // EA SPORTS red bar under it with a white slash, and a close button.
+        // Returns false when the close button was pressed.
+        static bool DrawFncHeader()
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float em = ImGui::GetFontSize();
+            const ImVec2 wp = ImGui::GetWindowPos();
+            const float w = ImGui::GetWindowWidth(), band = em * 3.4f, bar = em * 0.28f;
+            const ImU32 gold = IM_COL32(242, 162, 27, 255), red = IM_COL32(200, 16, 46, 255);
+            dl->AddRectFilled(wp, ImVec2(wp.x + w, wp.y + band), IM_COL32(24, 24, 27, 255));
+            dl->AddRectFilledMultiColor(ImVec2(wp.x, wp.y + band * 0.45f), ImVec2(wp.x + w, wp.y + band),
+                                        IM_COL32(24, 24, 27, 255), IM_COL32(24, 24, 27, 255),
+                                        IM_COL32(10, 10, 11, 255), IM_COL32(10, 10, 11, 255));
+            // The red bar, with a slanted white cut near the right like the game's banner.
+            dl->AddRectFilled(ImVec2(wp.x, wp.y + band), ImVec2(wp.x + w, wp.y + band + bar), red);
+            const float cx = wp.x + w - em * 5.2f, cy = wp.y + band;
+            dl->AddQuadFilled(ImVec2(cx + em * 0.75f, cy - em * 1.5f), ImVec2(cx + em * 1.25f, cy - em * 1.5f),
+                              ImVec2(cx + em * 0.5f, cy + bar), ImVec2(cx, cy + bar), IM_COL32(240, 240, 240, 255));
+
+            // Title, larger than the rest.
+            ImGui::SetCursorScreenPos(ImVec2(wp.x + em * 1.1f, wp.y + em * 0.75f));
+            ImGui::SetWindowFontScale(1.55f);
+            ImGui::TextUnformatted("FIGHT NIGHT");
+            ImGui::SameLine(0, em * 0.45f);
+            ImGui::PushStyleColor(ImGuiCol_Text, gold);
+            ImGui::TextUnformatted("CHAMPION");
+            ImGui::PopStyleColor();
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::SameLine(0, em * 0.8f);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + em * 0.38f);
+            ImGui::TextDisabled("RECOMPILED  \xC2\xB7  v" WET_VERSION);
+
+            // Close (X), right-aligned in the band.
+            const float size = em * 1.6f;
+            ImGui::SetCursorScreenPos(ImVec2(wp.x + w - size - em * 0.8f, wp.y + (band - size) * 0.5f));
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.784f, 0.063f, 0.18f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.6f, 0.05f, 0.14f, 1.0f));
+            bool close = ImGui::Button("X##close", ImVec2(size, size));
+            ImGui::PopStyleColor(3);
+
+            ImGui::SetCursorScreenPos(ImVec2(wp.x + ImGui::GetStyle().WindowPadding.x, wp.y + band + bar + em * 0.7f));
+            return !close;
+        }
+#endif
+
         void DrawSettings(ImGuiIO& io, float scale)
         {
             ApplyStyle(scale);
@@ -1320,12 +1405,22 @@ namespace
             float width = std::min(em * 44, io.DisplaySize.x * 0.95f);
             ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, io.DisplaySize.y * 0.9f));
             bool open = true;
+#if GAME_FNC
+            if (!ImGui::Begin("Fight Night Champion Recompiled " WET_VERSION "###settings", nullptr,
+                              ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar))
+            {
+                ImGui::End();
+                return;
+            }
+            open = DrawFncHeader();
+#else
             if (!ImGui::Begin("Fight Night Champion Recompiled " WET_VERSION "###settings", &open,
                               ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize))
             {
                 ImGui::End();
                 return;
             }
+#endif
             if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyResizeDown))
             {
                 if (ImGui::BeginTabItem("General")) { ImGui::Spacing(); TabGeneral(); ImGui::EndTabItem(); }
@@ -1347,8 +1442,8 @@ namespace
             ImGui::TextDisabled("Saved automatically  \xC2\xB7  F1 closes");
             float quitWidth = ImGui::CalcTextSize("Quit to desktop").x + ImGui::GetStyle().FramePadding.x * 2;
             ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - quitWidth);
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.12f, 0.13f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.75f, 0.17f, 0.18f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.05f, 0.14f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.784f, 0.063f, 0.18f, 1.0f));
             if (ImGui::Button("Quit to desktop"))
                 ImGui::OpenPopup("Quit Fight Night?");
             ImGui::PopStyleColor(2);

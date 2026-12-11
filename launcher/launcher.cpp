@@ -8,6 +8,7 @@
 #include "wet_version.h"
 #include "keybinds.h"
 #include "gpu_info.h"
+#include "look.h"
 #include "maintenance.h"
 #include "stfs.h"
 #include <windows.h>
@@ -125,7 +126,11 @@ namespace
     };
 
     HWND s_window = nullptr, s_keysWindow = nullptr;
-    HFONT s_font = nullptr;
+    HFONT s_font = nullptr, s_headingFont = nullptr, s_boldFont = nullptr;
+    // Section headings (gold, look.h) and the line each draws on to the right
+    // edge of its section, in client pixels.
+    std::vector<HWND> s_headings;
+    std::vector<RECT> s_headingLines;
     double s_scale = 1.0;
     fs::path s_dir, s_iniPath, s_gameDir, s_hddDir;
     Ini s_ini;
@@ -146,13 +151,22 @@ namespace
         {
             y += s_bannerHeight;
         }
+        bool button = !lstrcmpiW(cls, L"BUTTON");
+        if (button)
+            style = fnlook::OwnerDrawn(style);
         HWND h_ = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, S(x), S(y), S(w), S(h), s_parent,
                                   reinterpret_cast<HMENU>(intptr_t(id)), GetModuleHandleW(nullptr), nullptr);
         SendMessageW(h_, WM_SETFONT, WPARAM(s_font), TRUE);
+        DWORD type = style & BS_TYPEMASK;
+        if (button && (type == BS_AUTOCHECKBOX || type == BS_CHECKBOX || type == BS_AUTORADIOBUTTON))
+            fnlook::Unthemed(h_);   // so the check box text takes our colour
+        else if (!lstrcmpiW(cls, L"COMBOBOX"))
+            fnlook::Theme(h_, L"DarkMode_CFD");
         return h_;
     }
 
     HWND Item(int id) { return GetDlgItem(s_window, id); }
+    LRESULT Colours(UINT msg, WPARAM wp, LPARAM lp);
     HWND KeyItem(int id) { return GetDlgItem(s_keysWindow, id); }
 
     std::wstring Wide(const std::string& s) { return std::wstring(s.begin(), s.end()); }
@@ -251,8 +265,16 @@ namespace
             }
             break;
         case WM_CTLCOLORSTATIC:
-            SetBkMode(HDC(wp), TRANSPARENT);
-            return LRESULT(GetSysColorBrush(COLOR_WINDOW));
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+            return Colours(msg, wp, lp);
+        case WM_DRAWITEM:
+        {
+            const auto& d = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+            bool primary = d.CtlID == kPlay || d.CtlID == kKeysOk;
+            fnlook::DrawButton(d, primary, false, s_font, s_boldFont);
+            return TRUE;
+        }
         case WM_CLOSE:
             CloseKeys();
             return 0;
@@ -275,6 +297,7 @@ namespace
         s_keysWindow = CreateWindowExW(WS_EX_DLGMODALFRAME, L"FightNightLauncherKeys", L"Keyboard and mouse bindings", style,
                                        (owner.left + owner.right - w) / 2, (owner.top + owner.bottom - h) / 2, w, h,
                                        s_window, nullptr, GetModuleHandleW(nullptr), nullptr);
+        fnlook::DarkTitleBar(s_keysWindow);
         s_parent = s_keysWindow;
         for (int i = 0; i < wet::keybinds::kActionCount; i++)
         {
@@ -338,7 +361,44 @@ namespace
         UpdateValueLabel(id, labelId, suffix);
     }
 
-    void Group(const wchar_t* title, int x, int y, int w, int h) { Make(L"BUTTON", title, BS_GROUPBOX, x, y, w, h, 0); }
+    // A section: its title in gold capitals with a thin line on to the
+    // section's right edge (painted in WM_PAINT), like the game's menus.
+    void Group(const wchar_t* title, int x, int y, int w, int /*h*/)
+    {
+        std::wstring upper = title;
+        CharUpperBuffW(upper.data(), DWORD(upper.size()));
+        HWND h = Make(L"STATIC", upper.c_str(), SS_LEFT, x + 2, y - 2, w - 4, 20, 0);
+        SendMessageW(h, WM_SETFONT, WPARAM(s_headingFont), TRUE);
+        HDC dc = GetDC(h);
+        HGDIOBJ old = SelectObject(dc, s_headingFont);
+        SIZE size{};
+        GetTextExtentPoint32W(dc, upper.c_str(), int(upper.size()), &size);
+        SelectObject(dc, old);
+        ReleaseDC(h, dc);
+        RECT r;
+        GetWindowRect(h, &r);
+        MapWindowPoints(nullptr, s_parent, reinterpret_cast<POINT*>(&r), 2);
+        SetWindowPos(h, nullptr, 0, 0, size.cx + 2, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
+        int mid = (r.top + r.bottom) / 2;
+        s_headings.push_back(h);
+        s_headingLines.push_back(RECT{ r.left + size.cx + S(10), mid, S(x + w), mid + 1 });
+    }
+
+    // WM_CTLCOLOR* for every window here: light text on the dark panels,
+    // headings in gold, input fields a shade lighter.
+    LRESULT Colours(UINT msg, WPARAM wp, LPARAM lp)
+    {
+        HDC dc = HDC(wp);
+        HWND c = HWND(lp);
+        if (msg != WM_CTLCOLORSTATIC)
+            return fnlook::Colour(dc, fnlook::kText, true);
+        COLORREF text = fnlook::kText;
+        if (std::find(s_headings.begin(), s_headings.end(), c) != s_headings.end())
+            text = fnlook::kGold;
+        else if (!IsWindowEnabled(c))
+            text = fnlook::kOff;
+        return fnlook::Colour(dc, text, false);
+    }
 
     // game/extracted above the launcher's folder (as FightNightRecomp.exe looks for it).
     fs::path FindGame()
@@ -467,7 +527,7 @@ namespace
                     break;
         if (!s_banner)
             s_banner = DecodeBanner(DashboardBackground(), true, S(kBannerWidth), S(kBannerHeight));
-        s_bannerHeight = s_banner ? kBannerHeight : 0;
+        s_bannerHeight = s_banner ? kBannerHeight + 4 : 0;   // + the red bar under it
     }
 
     void PaintBanner(HWND hwnd)
@@ -481,7 +541,10 @@ namespace
             BitBlt(dc, 0, 0, S(kBannerWidth), S(kBannerHeight), mem, 0, 0, SRCCOPY);
             SelectObject(mem, old);
             DeleteDC(mem);
+            fnlook::RedBar(dc, S(kBannerWidth), S(kBannerHeight), S(4), S(120), S(30), S(11));
         }
+        for (const RECT& r : s_headingLines)
+            fnlook::Fill(dc, r.left, r.top, r.right, r.bottom, fnlook::kFieldLine);
         EndPaint(hwnd, &ps);
     }
 
@@ -1212,6 +1275,7 @@ namespace
         s_toolWindow = CreateWindowExW(0, cls, title, style, (owner.left + owner.right - ww) / 2,
                                        (owner.top + owner.bottom - hh) / 2, ww, hh, s_window, nullptr,
                                        GetModuleHandleW(nullptr), nullptr);
+        fnlook::DarkTitleBar(s_toolWindow);
         return s_toolWindow;
     }
 
@@ -1285,6 +1349,10 @@ namespace
                                     S(8), S(8), S(624), S(404), w, nullptr, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(list, WM_SETFONT, WPARAM(s_font), TRUE);
         ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT);
+        fnlook::Theme(list, L"DarkMode_Explorer");
+        ListView_SetBkColor(list, fnlook::kField);
+        ListView_SetTextBkColor(list, fnlook::kField);
+        ListView_SetTextColor(list, fnlook::kText);
         const struct { const wchar_t* name; int width; } cols[] = {
             { L"Achievement", 170 }, { L"Description", 300 }, { L"G", 40 }, { L"Unlocked", 90 },
         };
@@ -1397,8 +1465,16 @@ namespace
             }
             return 0;
         case WM_CTLCOLORSTATIC:
-            SetBkMode(HDC(wp), TRANSPARENT);
-            return LRESULT(GetSysColorBrush(COLOR_WINDOW));
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+            return Colours(msg, wp, lp);
+        case WM_DRAWITEM:
+        {
+            const auto& d = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+            bool primary = d.CtlID == kPlay || d.CtlID == kKeysOk;
+            fnlook::DrawButton(d, primary, false, s_font, s_boldFont);
+            return TRUE;
+        }
         case WM_DESTROY:
             KillTimer(hwnd, kPadTimer);
             if (hwnd == s_toolWindow) s_toolWindow = nullptr;
@@ -1572,8 +1648,16 @@ namespace
             }
             break;
         case WM_CTLCOLORSTATIC:
-            SetBkMode(HDC(wp), TRANSPARENT);
-            return LRESULT(GetSysColorBrush(COLOR_WINDOW));
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORLISTBOX:
+            return Colours(msg, wp, lp);
+        case WM_DRAWITEM:
+        {
+            const auto& d = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
+            bool primary = d.CtlID == kPlay || d.CtlID == kKeysOk;
+            fnlook::DrawButton(d, primary, false, s_font, s_boldFont);
+            return TRUE;
+        }
         case WM_PAINT:
             PaintBanner(hwnd);
             return 0;
@@ -1632,12 +1716,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     NONCLIENTMETRICSW ncm{ sizeof(ncm) };
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
     s_font = CreateFontIndirectW(&ncm.lfMessageFont);
+    s_headingFont = fnlook::HeadingFont(S(15));
+    s_boldFont = fnlook::HeadingFont(S(16));
 
     WNDCLASSEXW wc{ sizeof(wc) };
     wc.lpfnWndProc = WndProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
+    wc.hbrBackground = fnlook::BgBrush();
     wc.lpszClassName = L"FightNightLauncher";
     wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     RegisterClassExW(&wc);
@@ -1673,6 +1759,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
                                (GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2, w, h,
                                nullptr, nullptr, instance, nullptr);
     s_parent = s_window;
+    fnlook::DarkTitleBar(s_window);
     BuildControls();
     if (!firstStartNote.empty())
         SetWindowTextW(Item(kUpdateText), firstStartNote.c_str());

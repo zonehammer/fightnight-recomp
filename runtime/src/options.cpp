@@ -32,6 +32,18 @@ namespace wet::options
         std::atomic<int> s_videoMode{ 1 };
         int s_scale = 1, s_scaleRunning = 1;
         std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ 0 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_cheatStamina{ 0 }, s_cheatKo{ 0 };
+        std::atomic<int> s_cheats[int(Cheat::Count)]{};
+        // ini key and comment of each Cheat
+        const char* const kCheatKeys[] = { "cheat_infinite_health", "cheat_super_punch", "cheat_weak_opponent", "cheat_no_opponent_recovery" };
+        const char* const kCheatHelp[] = { "your fighter's health never drops", "your punches do 4x damage",
+                                           "the opponent's stamina stays low", "the opponent gets no health back between rounds" };
+        int CheatIndex(const char* key)
+        {
+            for (int i = 0; i < int(Cheat::Count); i++)
+                if (!std::strcmp(key, kCheatKeys[i]))
+                    return i;
+            return -1;
+        }
         constexpr const char* kFile = "fightnight.ini";
         // Mouse button bindings: left, right, middle, back (X1), forward (X2).
         constexpr const char* kMouseKeys[5] = { "mouse_left", "mouse_right", "mouse_middle", "mouse_back", "mouse_forward" };
@@ -194,6 +206,8 @@ namespace wet::options
             std::fprintf(f, "cheat_infinite_stamina = %d\n", s_cheatStamina.load());
             std::fprintf(f, "# cheat_one_hit_ko: 1 = the opponent goes down to the first punch that lands\n");
             std::fprintf(f, "cheat_one_hit_ko = %d\n", s_cheatKo.load());
+            for (int i = 0; i < int(Cheat::Count); i++)
+                std::fprintf(f, "# %s: 1 = %s\n%s = %d\n", kCheatKeys[i], kCheatHelp[i], kCheatKeys[i], s_cheats[i].load());
 #endif
             std::fprintf(f, "# skip_intro: 1 = straight to the title screen (no logo / legal movies at startup)\n");
             std::fprintf(f, "skip_intro = %d\n", s_skipIntro.load());
@@ -332,6 +346,7 @@ namespace wet::options
                 else if (!std::strcmp(key, "skip_intro")) s_skipIntro = value != 0;
                 else if (!std::strcmp(key, "cheat_infinite_stamina")) s_cheatStamina = value != 0;
                 else if (!std::strcmp(key, "cheat_one_hit_ko")) s_cheatKo = value != 0;
+                else if (int c = CheatIndex(key); c >= 0) s_cheats[c] = value != 0;
                 else if (!std::strcmp(key, "music_mode")) s_musicMode = Clamp(value, 0, 2);
                 else if (!std::strcmp(key, "outfit_colour")) s_outfit = Clamp(value, 0, 7);
                 else if (!std::strcmp(key, "hair_colour")) s_hair = Clamp(value, 0, 8);
@@ -493,6 +508,8 @@ namespace wet::options
     void SetCheatInfiniteStamina(bool v) { s_cheatStamina = v; Save(); }
     bool CheatOneHitKo() { return s_cheatKo.load(std::memory_order_relaxed) != 0; }
     void SetCheatOneHitKo(bool v) { s_cheatKo = v; Save(); }
+    bool CheatOn(Cheat c) { return s_cheats[int(c)].load(std::memory_order_relaxed) != 0; }
+    void SetCheat(Cheat c, bool v) { s_cheats[int(c)] = v; Save(); }
     int OutfitColour() { return s_outfit.load(std::memory_order_relaxed); }
     void SetOutfitColour(int v) { s_outfit = Clamp(v, 0, 7); Save(); }
     int HairColour() { return s_hair.load(std::memory_order_relaxed); }

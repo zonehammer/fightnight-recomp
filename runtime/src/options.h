@@ -95,6 +95,10 @@ namespace wet::options
     void SetCheatInfiniteStamina(bool v);
     bool CheatOneHitKo();
     void SetCheatOneHitKo(bool v);
+    // Fight Night's other cheats (fnc_game.cpp, F1 panel Cheats tab).
+    enum class Cheat { InfiniteHealth, SuperPunch, WeakOpponent, NoOpponentRecovery, Count };
+    bool CheatOn(Cheat c);
+    void SetCheat(Cheat c, bool v);
     bool SkipIntro();
     void SetSkipIntro(bool v);
     // 16x anisotropic filtering for everything the game samples (Xenia's override).

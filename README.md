@@ -21,6 +21,15 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.7
+
+- **A Fight Night Champion look.** The launcher, Setup and the F1 menu now match the
+  game's own menus: dark panels, gold headings and the EA SPORTS red bar and buttons.
+- **More cheats** in the F1 menu's Cheats tab (and `fightnight.ini`): infinite health,
+  super punch (your punches do 4x damage), weak opponent (their stamina stays low) and
+  no recovery (the opponent gets no health back, even between rounds), alongside
+  infinite stamina and one-hit KO.
+
 ### What's new in 0.1.5
 
 - **DLC now loads.** Added DLC was listed by the game but none of it opened: the
