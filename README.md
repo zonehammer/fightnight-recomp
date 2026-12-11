@@ -23,9 +23,10 @@ anything that goes wrong with `fightnight.log` (next to the game's exe).
 
 ### What's new in 0.1.8
 
-- **Fast round clock cheat** (F1 menu, Cheats tab, or `cheat_fast_clock` in
-  `fightnight.ini`): the round clock runs 4x as fast, so a 3-minute round is over in
-  about 30 seconds. Handy when a fight you lost has to be fought again.
+- **Round clock cheat** (F1 menu, Cheats tab, or `cheat_clock_speed` in
+  `fightnight.ini`): the round clock runs 2x, 4x, 8x or 16x as fast. A 3-minute round
+  takes about 2 minutes normally, 30 seconds at 4x and 8 seconds at 16x. Handy when a
+  fight you lost has to be fought again.
 
 ### What's new in 0.1.7
 

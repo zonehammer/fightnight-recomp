@@ -110,12 +110,11 @@ PPC_FUNC(sub_823C5A48)
 // constructor sub_823801A8): +0x0C mCurrentTime (seconds into the round),
 // +0x10 mClockLength (180 for 3-minute rounds), +0x14 mClockSpeed (1.5: the
 // game's clock already runs faster than real time), +0x18 mClockSpeedBase
-// (1.0). Found from two memory dumps 20 clock seconds apart. The fast clock
-// cheat multiplies both speeds by 4, and puts them back when turned off.
+// (1.0). Found from two memory dumps 20 clock seconds apart. The clock speed
+// cheat multiplies both speeds by 2-16, and puts them back when turned off.
 namespace
 {
     constexpr uint32_t kClockVtable = 0x8202BF60;
-    constexpr float kClockCheat = 4.0f;
     struct ClockSlot { std::atomic<uint32_t> obj{ 0 }; float speed = 0, speedBase = 0; bool fast = false; };
     ClockSlot s_clocks[8];
     std::atomic<uint32_t> s_clockNext{ 0 };
@@ -134,8 +133,10 @@ PPC_FUNC(sub_823801A8)
     slot.obj = obj;
 }
 
-static void ClockTick(uint8_t* base, bool fast)
+static void ClockTick(uint8_t* base, int times)
 {
+    const bool fast = times > 1;
+    const float x = float(times);
     for (auto& slot : s_clocks)
     {
         uint32_t obj = slot.obj.load();
@@ -156,10 +157,10 @@ static void ClockTick(uint8_t* base, bool fast)
                 slot.speedBase = speedBase;
                 slot.fast = true;
             }
-            if (speed != slot.speed * kClockCheat)
-                StF(base, obj + 0x14, slot.speed * kClockCheat);
-            if (speedBase != slot.speedBase * kClockCheat)
-                StF(base, obj + 0x18, slot.speedBase * kClockCheat);
+            if (speed != slot.speed * x)
+                StF(base, obj + 0x14, slot.speed * x);
+            if (speedBase != slot.speedBase * x)
+                StF(base, obj + 0x18, slot.speedBase * x);
         }
         else if (slot.fast)
         {
@@ -196,7 +197,7 @@ static void CheatTick()
     const bool stamina = options::CheatInfiniteStamina(), ko = options::CheatOneHitKo(),
                health = options::CheatOn(Cheat::InfiniteHealth), super = options::CheatOn(Cheat::SuperPunch),
                weak = options::CheatOn(Cheat::WeakOpponent), noRecovery = options::CheatOn(Cheat::NoOpponentRecovery);
-    ClockTick(g_mem.base, options::CheatOn(Cheat::FastClock));
+    ClockTick(g_mem.base, options::CheatClockSpeed());
     if (!stamina && !ko && !health && !super && !weak && !noRecovery)
     {
         for (auto& seen : s_seen)

@@ -96,7 +96,10 @@ namespace wet::options
     bool CheatOneHitKo();
     void SetCheatOneHitKo(bool v);
     // Fight Night's other cheats (fnc_game.cpp, F1 panel Cheats tab).
-    enum class Cheat { InfiniteHealth, SuperPunch, WeakOpponent, NoOpponentRecovery, FastClock, Count };
+    enum class Cheat { InfiniteHealth, SuperPunch, WeakOpponent, NoOpponentRecovery, Count };
+    // How much faster the round clock runs: 1 (normal), 2, 4, 8 or 16.
+    int CheatClockSpeed();
+    void SetCheatClockSpeed(int x);
     bool CheatOn(Cheat c);
     void SetCheat(Cheat c, bool v);
     bool SkipIntro();

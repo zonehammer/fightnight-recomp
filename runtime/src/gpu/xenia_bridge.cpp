@@ -955,7 +955,14 @@ namespace
             ImGui::TextDisabled("FIGHT");
             if (!BeginRows("cheats3"))
                 return;
-            cheat("Fast round clock", Cheat::FastClock, "The round clock runs 4x as fast: a 3-minute round is over in about 30 seconds.");
+            static const char* const kSpeeds[] = { "Normal", "2x faster", "4x faster", "8x faster", "16x faster" };
+            int speed = wet::options::CheatClockSpeed(), pick = 0;
+            while (pick < 4 && (1 << pick) < speed)
+                pick++;
+            if (RowCombo("Round clock", &pick, kSpeeds, 5,
+                         "How fast the round clock runs. A 3-minute round takes about 2 minutes normally, "
+                         "30 seconds at 4x, 15 at 8x, 8 at 16x."))
+                wet::options::SetCheatClockSpeed(1 << pick);
             ImGui::EndTable();
         }
 #endif
