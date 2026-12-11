@@ -21,6 +21,12 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.8
+
+- **Fast round clock cheat** (F1 menu, Cheats tab, or `cheat_fast_clock` in
+  `fightnight.ini`): the round clock runs 4x as fast, so a 3-minute round is over in
+  about 30 seconds. Handy when a fight you lost has to be fought again.
+
 ### What's new in 0.1.7
 
 - **A Fight Night Champion look.** The launcher, Setup and the F1 menu now match the

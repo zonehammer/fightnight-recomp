@@ -106,6 +106,70 @@ PPC_FUNC(sub_823C5A48)
     s_fighters[s_fighterNext++ % 8] = obj;
 }
 
+// The round clock: a "Clock" object (0x190 bytes, vtable 0x8202BF60,
+// constructor sub_823801A8): +0x0C mCurrentTime (seconds into the round),
+// +0x10 mClockLength (180 for 3-minute rounds), +0x14 mClockSpeed (1.5: the
+// game's clock already runs faster than real time), +0x18 mClockSpeedBase
+// (1.0). Found from two memory dumps 20 clock seconds apart. The fast clock
+// cheat multiplies both speeds by 4, and puts them back when turned off.
+namespace
+{
+    constexpr uint32_t kClockVtable = 0x8202BF60;
+    constexpr float kClockCheat = 4.0f;
+    struct ClockSlot { std::atomic<uint32_t> obj{ 0 }; float speed = 0, speedBase = 0; bool fast = false; };
+    ClockSlot s_clocks[8];
+    std::atomic<uint32_t> s_clockNext{ 0 };
+}
+
+extern "C" void __imp__sub_823801A8(PPCContext& ctx, uint8_t* base);
+PPC_FUNC(sub_823801A8)
+{
+    uint32_t obj = ctx.r3.u32;
+    __imp__sub_823801A8(ctx, base);
+    for (auto& slot : s_clocks)
+        if (slot.obj.load() == obj)
+            return;
+    ClockSlot& slot = s_clocks[s_clockNext++ % 8];
+    slot.fast = false;
+    slot.obj = obj;
+}
+
+static void ClockTick(uint8_t* base, bool fast)
+{
+    for (auto& slot : s_clocks)
+    {
+        uint32_t obj = slot.obj.load();
+        if (!obj || PPC_LOAD_U32(obj) != kClockVtable)
+        {
+            slot.fast = false;
+            continue;
+        }
+        float length = LdF(base, obj + 0x10);
+        if (!(length >= 30.0f && length <= 600.0f))   // round clocks only
+            continue;
+        float speed = LdF(base, obj + 0x14), speedBase = LdF(base, obj + 0x18);
+        if (fast)
+        {
+            if (!slot.fast)
+            {
+                slot.speed = speed;
+                slot.speedBase = speedBase;
+                slot.fast = true;
+            }
+            if (speed != slot.speed * kClockCheat)
+                StF(base, obj + 0x14, slot.speed * kClockCheat);
+            if (speedBase != slot.speedBase * kClockCheat)
+                StF(base, obj + 0x18, slot.speedBase * kClockCheat);
+        }
+        else if (slot.fast)
+        {
+            StF(base, obj + 0x14, slot.speed);
+            StF(base, obj + 0x18, slot.speedBase);
+            slot.fast = false;
+        }
+    }
+}
+
 // The opponent's health (+0x10) and max health (+0x18) as last seen, per
 // fighter object, for the cheats that change how much they go down or up.
 namespace
@@ -132,6 +196,7 @@ static void CheatTick()
     const bool stamina = options::CheatInfiniteStamina(), ko = options::CheatOneHitKo(),
                health = options::CheatOn(Cheat::InfiniteHealth), super = options::CheatOn(Cheat::SuperPunch),
                weak = options::CheatOn(Cheat::WeakOpponent), noRecovery = options::CheatOn(Cheat::NoOpponentRecovery);
+    ClockTick(g_mem.base, options::CheatOn(Cheat::FastClock));
     if (!stamina && !ko && !health && !super && !weak && !noRecovery)
     {
         for (auto& seen : s_seen)

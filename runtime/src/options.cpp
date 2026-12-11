@@ -34,9 +34,10 @@ namespace wet::options
         std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ 0 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_cheatStamina{ 0 }, s_cheatKo{ 0 };
         std::atomic<int> s_cheats[int(Cheat::Count)]{};
         // ini key and comment of each Cheat
-        const char* const kCheatKeys[] = { "cheat_infinite_health", "cheat_super_punch", "cheat_weak_opponent", "cheat_no_opponent_recovery" };
+        const char* const kCheatKeys[] = { "cheat_infinite_health", "cheat_super_punch", "cheat_weak_opponent", "cheat_no_opponent_recovery", "cheat_fast_clock" };
         const char* const kCheatHelp[] = { "your fighter's health never drops", "your punches do 4x damage",
-                                           "the opponent's stamina stays low", "the opponent gets no health back between rounds" };
+                                           "the opponent's stamina stays low", "the opponent gets no health back between rounds",
+                                           "the round clock runs 4x as fast (rounds over in about 30 seconds)" };
         int CheatIndex(const char* key)
         {
             for (int i = 0; i < int(Cheat::Count); i++)

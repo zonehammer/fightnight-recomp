@@ -951,6 +951,12 @@ namespace
             cheat("Weak opponent", Cheat::WeakOpponent, "The opponent's stamina stays low: slower, weaker punches.");
             cheat("No recovery", Cheat::NoOpponentRecovery, "The opponent gets no health back, not even between rounds.");
             ImGui::EndTable();
+            ImGui::Spacing();
+            ImGui::TextDisabled("FIGHT");
+            if (!BeginRows("cheats3"))
+                return;
+            cheat("Fast round clock", Cheat::FastClock, "The round clock runs 4x as fast: a 3-minute round is over in about 30 seconds.");
+            ImGui::EndTable();
         }
 #endif
 
