@@ -21,6 +21,14 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.10
+
+- **Much faster loading into fights**, most of all on Linux / Steam Deck / ROG Ally
+  (Proton). The game's simulation thread could wait seconds at a time for a lock the
+  render thread kept taking back; a waiting thread now gets its turn.
+- **Fixed slow or stuck loading in 0.1.9**, caused by its network-wait change. The
+  wait now wakes up when the game asks it to, so the CPU saving stays.
+
 ### What's new in 0.1.9
 
 - **Models no longer break or turn see-through** until a restart: the GPU could keep

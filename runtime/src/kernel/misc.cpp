@@ -1,6 +1,7 @@
 // Video (Vd*), audio (XAudio/XMA), network (NetDll) and crypto (XeCrypt/XeKeys) imports.
 #include "kernel.h"
 #include "threads.h"
+#include "objects.h"
 #include "xma.h"
 #include "apu/apu.h"
 #include "gpu/renderer.h"
@@ -356,16 +357,38 @@ GUEST_IMPORT(NetDll_WSACloseEvent) { Ret(ctx, 1); }
 GUEST_IMPORT(NetDll_WSAResetEvent) { Ret(ctx, 1); }
 GUEST_IMPORT(NetDll_WSASetEvent) { Ret(ctx, 1); }
 // WSAWaitForMultipleEvents(count, events, waitAll, timeout ms, alertable) - no
-// caller argument, unlike most NetDll calls (Xenia's signature; Fight Night's
-// network thread passes r6 = INFINITE, r7 = alertable 0). Reading the timeout
-// from r7 made every wait a zero-length one: that thread kept a core at 100%.
-// There is no network, so nothing is ever signalled: it waits out the timeout
-// (an infinite one in steps, so the thread doesn't spin) and reports a timeout.
+// caller argument, unlike most NetDll calls (Xenia's signature). Xenia waits on
+// the events as kernel objects, and so do we: Fight Night's network thread waits
+// on a real kernel event (a wake-up other threads set when they queue work for
+// it, which loading a fight does), while holding a lock those threads need.
+// Reading the timeout from the wrong argument made it a zero-length wait (a core
+// at 100%); a plain sleep instead made it miss the wake-up and loading crawl.
+// WSA_INVALID_EVENT (0, what our WSACreateEvent returns) is never signalled.
 GUEST_IMPORT(NetDll_WSAWaitForMultipleEvents)
 {
-    uint32_t timeout = Arg(ctx, 3);
-    os::SleepNs(uint64_t(timeout == 0xFFFFFFFF ? 100 : std::min<uint32_t>(timeout, 1000)) * 1000000ull);
-    Ret(ctx, 0x102);   // WSA_WAIT_TIMEOUT
+    uint32_t count = Arg(ctx, 0), events = Arg(ctx, 1), timeout = Arg(ctx, 3);
+    std::vector<ObjectPtr> objs;
+    std::vector<uint32_t> index;   // the caller's index of each object waited on
+    for (uint32_t i = 0; i < count && i < 64; i++)
+        if (auto o = LookupHandle(Ld32(events + i * 4)))
+        {
+            objs.push_back(o);
+            index.push_back(i);
+        }
+    std::optional<std::chrono::steady_clock::time_point> until;
+    if (timeout != 0xFFFFFFFF)
+        until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
+    if (objs.empty())
+    {
+        // Nothing that can be signalled: wait out the timeout (an infinite one
+        // in steps, so the thread doesn't spin) and report a timeout.
+        os::SleepNs(uint64_t(timeout == 0xFFFFFFFF ? 100 : std::min<uint32_t>(timeout, 1000)) * 1000000ull);
+        return Ret(ctx, 0x102);   // WSA_WAIT_TIMEOUT
+    }
+    uint32_t r = WaitForObjects(objs, Arg(ctx, 2) != 0, until, Arg(ctx, 4) != 0);
+    if (r < objs.size())
+        r = index[r];   // WSA_WAIT_EVENT_0 + i, as STATUS_WAIT_0 + i
+    Ret(ctx, r);        // or WSA_WAIT_TIMEOUT (0x102) / WAIT_IO_COMPLETION (0xC0)
 }
 GUEST_IMPORT(NetDll_XNetDnsLookup)
 {
