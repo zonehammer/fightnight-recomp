@@ -21,6 +21,14 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.9
+
+- **Models no longer break or turn see-through** until a restart: the GPU could keep
+  drawing from out-of-date game memory.
+- **Much lower CPU use.** A network wait returned at once instead of waiting and kept a
+  whole core busy; idle game threads no longer spin either. Menus at 120 FPS: about 3.8
+  cores down to about 2.4.
+
 ### What's new in 0.1.8
 
 - **Round clock cheat** (F1 menu, Cheats tab, or `cheat_clock_speed` in
