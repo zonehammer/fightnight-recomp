@@ -21,6 +21,10 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.11
+
+- **Setup works on PCs that have LLVM installed** but not Visual Studio's C++ tools.
+
 ### What's new in 0.1.10
 
 - **Much faster loading into fights**, most of all on Linux / Steam Deck / ROG Ally
