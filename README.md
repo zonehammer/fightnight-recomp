@@ -21,6 +21,10 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.13
+
+- **No more automatic screenshots:** the game no longer saves a picture of the screen every 5 seconds next to the exe (several GB on some PCs, and a short hitch each time). You can delete the `frames` folder next to the game's exe.
+
 ### What's new in 0.1.12
 
 - **Handheld preset** (launcher and F1) for ROG Ally-class PCs: 720p upscaled with AMD
