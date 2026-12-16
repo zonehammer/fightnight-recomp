@@ -118,7 +118,7 @@ namespace
         kShaderCache, kVideoMode, kPopups, kSkipIntro, kAniso, kSaveBackups, kBrightness, kBrightnessValue, kContrast, kContrastValue, kGamma, kGammaValue, kSaturation, kSaturationValue, kAsyncShaders, kShaderPreload, kLanguage,
         kStatus, kPlay, kSaves, kClearShaders, kKeyboard,
         kVsync, kCheckUpdates, kReportBug, kUpdateText, kPrompts,
-        kMonitor, kPadTest, kAchievements, kAddDlc,
+        kMonitor, kPadTest, kAchievements, kAddDlc, kHandheld,
         kMenuOpenSaves = 500, kMenuBackup, kMenuImportZip, kMenuImportFolder, kMenuClearShaders, kMenuFreeSpace,
         kKeyFirst = 300,                       // one combo per keybinds action
         kKeysOk = kKeyFirst + wet::keybinds::kActionCount, kKeysReset, kKeysCancel,
@@ -136,7 +136,7 @@ namespace
     Ini s_ini;
 
     // 0 = match the monitor; a rate from fightnight.ini that isn't listed gets its own item.
-    std::vector<int> s_fpsValues = { 30, 60, 120, 144, 165, 240, 360, 0 };
+    std::vector<int> s_fpsValues = { 30, 40, 60, 120, 144, 165, 240, 360, 0 };
 
     int S(int v) { return int(v * s_scale + 0.5); }
 
@@ -1513,7 +1513,7 @@ namespace
             if (s_fpsValues[i] == fps)
                 fpsIndex = int(i);
         HWND fpsCombo = Combo(kFps, 140, 28, 186,
-                              { L"30 (original)", L"60", L"120", L"144", L"165", L"240", L"360", L"Match monitor" }, 0);
+                              { L"30 (original)", L"40 (handheld)", L"60", L"120", L"144", L"165", L"240", L"360", L"Match monitor" }, 0);
         if (fpsIndex < 0)
         {
             // A custom rate from fightnight.ini: keep it as its own choice.
@@ -1554,8 +1554,9 @@ namespace
         Check(kAniso, L"16x texture filtering", 362, 116, ini.Get("anisotropic_filtering", 1) != 0, 150);
         Check(kVsync, L"V-Sync (off for G-Sync)", 517, 116, ini.Get("vsync", 0) != 0, 155);
         Label(L"Monitor", 362, 144, 56);
-        FillMonitors(Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 420, 142, 246, 200, kMonitor),
+        FillMonitors(Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 420, 142, 136, 200, kMonitor),
                      ini.GetString("monitor", ""));
+        Make(L"BUTTON", L"Handheld preset", BS_PUSHBUTTON | WS_TABSTOP, 562, 141, 104, 24, kHandheld);
 
         // Controls
         Group(L"Controls", 10, 186, 330, 138);
@@ -1617,6 +1618,23 @@ namespace
             switch (LOWORD(wp))
             {
             case kPlay: Play(); return 0;
+            case kHandheld:
+                // Handheld PCs (Ryzen Z1 Extreme class): 720p + FSR, FXAA, 40 FPS, shaders built first.
+                SendMessageW(Item(kResolution), CB_SETCURSEL, 0, 0);
+                SendMessageW(Item(kFilter), CB_SETCURSEL, 2, 0);
+                SendMessageW(Item(kAntialiasing), CB_SETCURSEL, 1, 0);
+                for (size_t i = 0; i < s_fpsValues.size(); i++)
+                    if (s_fpsValues[i] == 40)
+                        SendMessageW(Item(kFps), CB_SETCURSEL, WPARAM(i), 0);
+                SendMessageW(Item(kAsyncShaders), BM_SETCHECK, BST_CHECKED, 0);
+                SendMessageW(Item(kShaderPreload), BM_SETCHECK, BST_CHECKED, 0);
+                SendMessageW(Item(kShaderCache), BM_SETCHECK, BST_CHECKED, 0);
+                SendMessageW(Item(kVsync), BM_SETCHECK, BST_CHECKED, 0);   // even frame pacing on 120 Hz screens
+                SaveSettings();
+                MessageBoxW(s_window, L"Handheld settings applied: 720p upscaled with AMD FSR, FXAA, 40 FPS, V-Sync on "
+                            L"(even frame pacing on 120 Hz screens), shaders built before play.",
+                            L"Handheld preset", MB_OK | MB_ICONINFORMATION);
+                return 0;
             case kSaves:
                 switch (ButtonMenu(kSaves, { { kMenuOpenSaves, L"Open the saves folder" },
                                              { 0, nullptr },

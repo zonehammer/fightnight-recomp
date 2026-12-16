@@ -22,17 +22,23 @@ using namespace wet;
 // itself keeps its speed. The loop keeps its rate at +64 (float) and its
 // period at +72 (u64 nanoseconds), updated when the option changes.
 static std::atomic<uint32_t> s_renderLoop{0};
-static std::atomic<int> s_renderRate{0};
+static std::atomic<int> s_renderRate{0};   // in mHz
 
-static int WantedRenderRate()
+static double WantedRenderRate()
 {
+    // Paced to the display (V-Sync and a rate that divides its refresh rate):
+    // its exact rate, a hair fast (39.968 rather than 40 at 119.88 Hz).
+    if (float paced = options::PacedFps(); paced > 0)
+        return paced;
     int fps = options::Fps();
     if (fps == 0)
         fps = options::MonitorRefreshRate();
     return fps < 30 ? 30 : fps;
 }
 
-static void ApplyRenderRate(uint32_t loop, int rate)
+static int MilliHz(double rate) { return int(rate * 1000.0 + 0.5); }
+
+static void ApplyRenderRate(uint32_t loop, double rate)
 {
     uint8_t* base = g_mem.base;
     float f = float(rate);
@@ -46,14 +52,13 @@ extern "C" void __imp__sub_827C6380(PPCContext& ctx, uint8_t* base);
 PPC_FUNC(sub_827C6380)
 {
     bool render = ctx.r5.u32 == 1 && std::fabs(ctx.f1.f64 - 30.0) < 0.01;
-    int rate = 0;
     if (render)
     {
-        rate = WantedRenderRate();
-        ctx.f1.f64 = double(rate);
+        double rate = WantedRenderRate();
+        ctx.f1.f64 = rate;
         s_renderLoop = ctx.r3.u32;
-        s_renderRate = rate;
-        Log("Frame rate: render loop at %d Hz (the game's own: 30), simulation unchanged", rate);
+        s_renderRate = MilliHz(rate);
+        Log("Frame rate: render loop at %.3f Hz (the game's own: 30), simulation unchanged", rate);
     }
     __imp__sub_827C6380(ctx, base);
 }
@@ -277,12 +282,12 @@ namespace wet::fnc
         uint32_t loop = s_renderLoop.load(std::memory_order_relaxed);
         if (!loop)
             return;
-        int rate = WantedRenderRate();
-        if (rate != s_renderRate.load(std::memory_order_relaxed))
+        double rate = WantedRenderRate();
+        if (MilliHz(rate) != s_renderRate.load(std::memory_order_relaxed))
         {
-            s_renderRate = rate;
+            s_renderRate = MilliHz(rate);
             ApplyRenderRate(loop, rate);
-            Log("Frame rate: render loop now %d Hz", rate);
+            Log("Frame rate: render loop now %.3f Hz", rate);
         }
     }
 }

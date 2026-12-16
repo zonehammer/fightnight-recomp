@@ -1238,29 +1238,29 @@ namespace
                 return;
             {
                 // Choices, then "Custom" with a slider for any other rate.
-                static const int kRates[] = { 30, 60, 120, 144, 165, 240, 360 };
+                static const int kRates[] = { 30, 40, 60, 120, 144, 165, 240, 360 };
                 int fps = wet::options::ConfiguredFps();
                 char monitor[40];
                 std::snprintf(monitor, sizeof(monitor), "Match monitor (%d Hz)", wet::options::MonitorRefreshRate());
-                const char* names[] = { monitor, "30 (original)", "60", "120", "144", "165", "240", "360", "Custom" };
+                const char* names[] = { monitor, "30 (original)", "40 (handheld)", "60", "120", "144", "165", "240", "360", "Custom" };
                 static bool custom = false;
-                int index = 8;
+                int index = 9;
                 if (fps == 0)
                     index = 0;
-                for (int i = 0; i < 7; i++)
+                for (int i = 0; i < 8; i++)
                     if (fps == kRates[i])
                         index = i + 1;
                 if (custom)
-                    index = 8;
-                if (RowCombo("Frame rate", &index, names, 9, "The game's own speed is 30 FPS; higher rates keep game time correct."))
+                    index = 9;
+                if (RowCombo("Frame rate", &index, names, 10, "The game's own speed is 30 FPS; higher rates keep game time correct."))
                 {
-                    custom = index == 8;
+                    custom = index == 9;
                     if (index == 0)
                         wet::options::SetFps(0);
-                    else if (index <= 7)
+                    else if (index <= 8)
                         wet::options::SetFps(kRates[index - 1]);
                 }
-                if (index == 8)
+                if (index == 9)
                 {
                     int rate = fps ? fps : wet::options::MonitorRefreshRate(), pick = rate;
                     Row("Custom rate");
@@ -1460,6 +1460,25 @@ namespace
             ImGui::Spacing();
             ImGui::AlignTextToFramePadding();
             ImGui::TextDisabled("Saved automatically  \xC2\xB7  F1 closes");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Handheld preset"))
+                ImGui::OpenPopup("Use the handheld preset?");
+            if (ImGui::BeginPopupModal("Use the handheld preset?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            {
+                ImGui::TextUnformatted("For handheld PCs (Ryzen Z1 Extreme and similar):");
+                ImGui::TextDisabled("720p upscaled with AMD FSR, FXAA, 40 FPS, V-Sync on, shaders built before play.");
+                ImGui::TextDisabled("The resolution and V-Sync change at the next start.");
+                ImGui::Spacing();
+                if (ImGui::Button("Apply"))
+                {
+                    wet::options::ApplyHandheldPreset();
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel"))
+                    ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
             float quitWidth = ImGui::CalcTextSize("Quit to desktop").x + ImGui::GetStyle().FramePadding.x * 2;
             ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - quitWidth);
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.6f, 0.05f, 0.14f, 1.0f));
@@ -2171,6 +2190,26 @@ namespace wet::renderer
     }
 
     uint32_t EarlyVblanks() { return xe::gpu::wet_early_vblanks.load(std::memory_order_relaxed); }
+
+    void SetPresentInterval(uint32_t n)
+    {
+        if (xe::ui::wet_present_interval.exchange(n) == n)
+            return;
+        char text[128];
+        if (n)
+            std::snprintf(text, sizeof(text), "Frame pacing: each frame shown for exactly %u refreshes of the display", n);
+        else
+            std::snprintf(text, sizeof(text), "Frame pacing: frames presented as soon as they are ready");
+        wet::renderer_host::Log(text);
+    }
+
+    bool PacingBins(int what, uint32_t bins[64])
+    {
+        auto& src = what ? xe::gpu::wet_flip_interval_ms : xe::gpu::wet_swap_interval_ms;
+        for (int i = 0; i < 64; i++)
+            bins[i] = src[i].load(std::memory_order_relaxed);
+        return true;
+    }
 
     bool VideoMemory(uint64_t& usedMB, uint64_t& budgetMB)
     {

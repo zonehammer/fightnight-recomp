@@ -21,6 +21,16 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.12
+
+- **Handheld preset** (launcher and F1) for ROG Ally-class PCs: 720p upscaled with AMD
+  FSR, FXAA, 40 FPS, V-Sync on, shaders built before play. 40 FPS added to both frame
+  rate lists.
+- **Smooth 40 FPS on handhelds and TVs (frame pacing).** With V-Sync on and a frame rate that divides
+  the screen's refresh rate (40 at 120 Hz, 30 or 60 at 60 Hz), every frame now stays on screen for the
+  same time. Before, frames were shown for 2, 3 or 4 refreshes in turn, which looked choppy on
+  fixed-refresh screens such as the ROG Ally X even at a steady 40 FPS.
+
 ### What's new in 0.1.11
 
 - **Setup works on PCs that have LLVM installed** but not Visual Studio's C++ tools.
