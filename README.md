@@ -21,6 +21,13 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.1.14
+
+- **The F1 menu works with a controller:** hold **Back + Start** to open or close it. D-pad or left stick moves, A picks, B goes back or closes, LB / RB change tab.
+- **DualSense Edge works:** controllers now go through SDL 2.30.
+- **Cheats in the launcher:** a Cheats section with the same cheats and round clock as the F1 Cheats tab. Both save to `fightnight.ini`, as does the ROV option, now in the launcher too.
+- The diagnostic keys (F3, F7-F10) only work with `FNC_DEBUG_KEYS=1` set.
+
 ### What's new in 0.1.13
 
 - **No more automatic screenshots:** the game no longer saves a picture of the screen every 5 seconds next to the exe (several GB on some PCs, and a short hitch each time). You can delete the `frames` folder next to the game's exe.
@@ -136,9 +143,11 @@ anything that goes wrong with `fightnight.log` (next to the game's exe).
   / CAS or NVIDIA Image Scaling, and 16x anisotropic filtering.
 - **Frame rate unlock** from 30 up to 360 FPS (F6 cycles in game): only the render loop
   speeds up, the fight simulation keeps the game's fixed 60 Hz.
-- Controllers through SDL (Xbox, PlayStation and others), rumble.
+- Controllers through SDL 2.30 (Xbox, PlayStation including the DualSense Edge, and others), rumble.
 - Saves in `game\hdd` with automatic backups; achievements with pop-ups.
 - Settings overlay (F1), screenshots (F12), brightness / contrast / gamma / colour.
+  Hold **Back + Start** on a controller to open the F1 menu: d-pad or left stick moves, A picks, B goes back or closes, LB / RB change tab.
+- Cheats in the launcher and the F1 menu; both show the same settings and save to `fightnight.ini`.
 - Hold **Back** on the pause menu to quit to desktop.
 - Launcher with settings and one-click updates.
 
