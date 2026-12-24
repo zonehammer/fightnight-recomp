@@ -445,3 +445,15 @@ namespace wet::prompts
         return out;
     }
 }
+
+// ---- For Fight Night's icons (fnc_prompts.cpp) ----
+namespace wet::prompts
+{
+    int WantedArtIndex()
+    {
+        Art a = WantedArt();
+        return a == Art::Xbox ? 0 : a == Art::PlayStation ? 1 : 2;
+    }
+    bool KeyboardLabelFor(prompt_art::Symbol sym, prompt_art::Label& label) { return KeyboardLabel(sym, label); }
+    std::string KeyFor(const char* action) { return prompt_art::ShortKeyName(FirstKey(action)); }
+}

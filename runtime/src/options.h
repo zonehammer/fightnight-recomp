@@ -7,6 +7,8 @@ namespace wet::options
 {
     void Load();
     void Save();
+    // Every option back to its default, except key bindings, monitor, fullscreen, resolution, anti-aliasing and scaling.
+    void ResetDefaults();
     void ApplyHandheldPreset();   // F1 / launcher: settings for handheld APUs (Z1 Extreme class); resolution needs a restart
 
     // Frame rate: 30 (the game's own), 60, 120 or 144. F6 cycles through them.
@@ -58,12 +60,14 @@ namespace wet::options
     // to pad buttons by name (0 left, 1 right, 2 middle, 3 back, 4 forward).
     // Shader / pipeline cache in <hdd>/shaders (fightnight.ini shader_cache; restart).
     bool ShaderCache();
+    void SetShaderCache(bool v);
     // Skip draws whose shader is still compiling instead of waiting (fightnight.ini async_shaders).
     bool AsyncShaders();
     void SetAsyncShaders(bool v);
     // Build every cached shader before the first frame instead of in the
     // background while the game starts (fightnight.ini shader_preload; restart).
     bool ShaderPreload();
+    void SetShaderPreload(bool v);
     bool MouseAim();
     void SetMouseAim(bool v);
     int MouseSensitivity();
@@ -97,10 +101,15 @@ namespace wet::options
     bool CheatOneHitKo();
     void SetCheatOneHitKo(bool v);
     // Fight Night's other cheats (fnc_game.cpp, F1 panel Cheats tab).
-    enum class Cheat { InfiniteHealth, SuperPunch, WeakOpponent, NoOpponentRecovery, Count };
+    enum class Cheat { InfiniteHealth, SuperPunch, WeakOpponent, NoOpponentRecovery, NoBloodStoppage, Count };
     // How much faster the round clock runs: 1 (normal), 2, 4, 8 or 16.
     int CheatClockSpeed();
     void SetCheatClockSpeed(int x);
+    // Gore (F1 panel, Cheats): how many times over each punch marks the face, and how much blood is shown. 1 = the game's own, up to kGoreMost.
+    // The two levels above that (32 and 64: body cuts, everything soaked) are still in fnc_gore.cpp but can't be chosen.
+    constexpr int kGoreMost = 16;
+    int Gore();
+    void SetGore(int times);
     bool CheatOn(Cheat c);
     void SetCheat(Cheat c, bool v);
     bool SkipIntro();

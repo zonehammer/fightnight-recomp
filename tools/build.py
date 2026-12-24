@@ -32,6 +32,8 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD = os.path.join(REPO, "build")
 GAME_XEX = os.path.join(REPO, "game", "extracted", "default.xex")
+TU_XEXP = os.path.join(REPO, "game", "title_update", "default.xexp")
+TU_XEX = os.path.join(REPO, "game", "title_update", "default_tu2.xex")   # XenonRecomp makes it, the game loads it
 GENERATED = os.path.join(REPO, "generated", "ppc")
 STAMP = os.path.join(GENERATED, ".config-stamp")
 CONFIG_FILES = [os.path.join(REPO, "config", f) for f in ("FightNight_config.toml", "FightNight_switch_tables.toml")]
@@ -154,6 +156,21 @@ def config_fingerprint():
     return f"{h:012x}"
 
 
+def use_title_update(args):
+    """Switch every path to the Title Update build's own, so the disc version's build is left alone."""
+    global BUILD, GENERATED, STAMP, CONFIG_FILES
+    if args.title_update:
+        run([sys.executable, os.path.join(REPO, "tools", "title_update.py"), args.title_update, TU_XEXP])
+    elif not os.path.exists(TU_XEXP):
+        sys.exit("\nThe title update isn't set up yet. Pass your copy of it once:\n"
+                 '    python tools/build.py --title-update "path/to/title update"')
+    BUILD = os.path.join(REPO, "build-tu2")
+    GENERATED = os.path.join(REPO, "generated", "ppc_tu2")
+    STAMP = os.path.join(GENERATED, ".config-stamp")
+    CONFIG_FILES = [os.path.join(REPO, "config", f)
+                    for f in ("FightNight_TU2_config.toml", "FightNight_TU2_switch_tables.toml")]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--iso", help="your Fight Night Champion disc image, or the folder of an already extracted disc "
@@ -164,7 +181,12 @@ def main():
     ap.add_argument("--debug", action="store_true", help="RelWithDebInfo build (debug symbols)")
     ap.add_argument("--llvm-mingw", help="(Linux) llvm-mingw folder, for the Windows build that runs under Proton")
     ap.add_argument("--host-xenonrecomp", help="(Linux) a XenonRecomp already built for this machine")
+    ap.add_argument("--title-update", nargs="?", const="", metavar="FILE",
+                    help="build the game with Title Update #2 (Bare Knuckle mode) into build-tu2, next to the disc "
+                         "version. FILE: your title update package or a zip of it (only needed the first time)")
     args = ap.parse_args()
+    if args.title_update is not None:
+        use_title_update(args)
     if os.name != "nt":
         return main_linux(args)
 
@@ -211,6 +233,7 @@ def main():
 
     build_type = "RelWithDebInfo" if args.debug else "Release"
     configure = ["cmake", "-S", REPO, "-B", BUILD, "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={build_type}",
+                 f"-DWET_FNC_TU2={'OFF' if args.title_update is None else 'ON'}",
                  f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}"]
     jobs = ["-j", str(args.jobs)] if args.jobs else []
 
@@ -220,7 +243,8 @@ def main():
     step("Recompiling default.xex")
     fp = config_fingerprint()
     current = open(STAMP).read().strip() if os.path.exists(STAMP) else None
-    if current != fp or not os.path.exists(os.path.join(GENERATED, "ppc_func_mapping.cpp")):
+    if (current != fp or not os.path.exists(os.path.join(GENERATED, "ppc_func_mapping.cpp"))
+            or (args.title_update is not None and not os.path.exists(TU_XEX))):
         run(["cmake", "--build", BUILD, "--target", "recompile"] + jobs)
         with open(STAMP, "w") as f:
             f.write(fp)
@@ -324,6 +348,7 @@ def main_linux(args):
     build_type = "RelWithDebInfo" if args.debug else "Release"
     win_build = os.path.join(BUILD, "windows")
     configure = ["cmake", "-S", REPO, "-B", win_build, "-G", "Ninja", f"-DCMAKE_BUILD_TYPE={build_type}",
+                 f"-DWET_FNC_TU2={'OFF' if args.title_update is None else 'ON'}",
                  f"-DCMAKE_TOOLCHAIN_FILE={os.path.join(REPO, 'cmake', 'mingw-cross.cmake')}",
                  f"-DLLVM_MINGW={mingw}", f"-DWET_HOST_XENONRECOMP={os.path.abspath(host_recomp)}"]
     step("Configuring the Windows build")
@@ -332,7 +357,8 @@ def main_linux(args):
     step("Recompiling default.xex")
     fp = config_fingerprint()
     current = open(STAMP).read().strip() if os.path.exists(STAMP) else None
-    if current != fp or not os.path.exists(os.path.join(GENERATED, "ppc_func_mapping.cpp")):
+    if (current != fp or not os.path.exists(os.path.join(GENERATED, "ppc_func_mapping.cpp"))
+            or (args.title_update is not None and not os.path.exists(TU_XEX))):
         run(["cmake", "--build", win_build, "--target", "recompile"] + jobs)
         with open(STAMP, "w") as f:
             f.write(fp)

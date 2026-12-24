@@ -807,3 +807,17 @@ static void NoGuide(PPCContext& ctx, const char* name)
 GUEST_IMPORT(XamShowAchievementsUI) { NoGuide(ctx, "XamShowAchievementsUI"); }
 GUEST_IMPORT(XamShowFriendsUI) { NoGuide(ctx, "XamShowFriendsUI"); }
 GUEST_IMPORT(XamShowMarketplaceUI) { NoGuide(ctx, "XamShowMarketplaceUI"); }
+
+// The folders of the installed content of one type (2 = downloadable content).
+namespace wet
+{
+    std::vector<fs::path> InstalledContent(uint32_t type)
+    {
+        std::vector<fs::path> dirs;
+        std::error_code ec;
+        for (fs::directory_iterator it(TypeDir(type), ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_directory(ec))
+                dirs.push_back(it->path());
+        return dirs;
+    }
+}

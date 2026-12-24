@@ -10,6 +10,7 @@
 // fighter is exactly at (0, 0, 0) - one frame, in practice.
 // WET_FNC_NO_PLACE_WAIT=1 turns this off.
 #include "game.h"
+#include "fnc_fighterlab.h"
 #include "log.h"
 #include "ppc_context.h"
 
@@ -30,7 +31,7 @@ namespace
     // A fighter (vtable 820301F0) still at exactly the origin.
     bool Unplaced(uint8_t* base, uint32_t fighter)
     {
-        if (s_noWait || fighter < 0x40000000u || PPC_LOAD_U32(fighter) != 0x820301F0u)
+        if (s_noWait || fighter < 0x40000000u || PPC_LOAD_U32(fighter) != FNC_ADDR(0x820301F0u, 0x820318F0u))
             return false;
         uint32_t x = PPC_LOAD_U32(fighter + 96), y = PPC_LOAD_U32(fighter + 100), z = PPC_LOAD_U32(fighter + 104);
         return ((x | y | z) & 0x7FFFFFFFu) == 0;
@@ -57,6 +58,7 @@ PPC_FUNC(sub_82413DE0)
             return;
         }
     }
+    wet::fighterlab::LiveTick(ctx, base);   // Fighter Lab sliders moved since the last frame
     __imp__sub_82413DE0(ctx, base);
 }
 

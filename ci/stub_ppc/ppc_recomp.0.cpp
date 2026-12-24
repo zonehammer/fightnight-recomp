@@ -578,3 +578,48 @@ PPC_FUNC_IMPL(__imp__sub_824358C8) {
 PPC_FUNC_IMPL(__imp__sub_822B69D8) {
 	PPC_FUNC_PROLOGUE();
 }
+// Fighter Lab (fnc_fighterlab.cpp).
+PPC_FUNC_IMPL(__imp__sub_823ECE20) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_823F6040) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_823FA0D8) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_82385730) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_823874A8) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_822DEF40) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_822E11A0) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_822E8620) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_8230A9E8) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_823B64B0) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_823C45F0) {
+	PPC_FUNC_PROLOGUE();
+}
+PPC_FUNC_IMPL(__imp__sub_823BC718) {
+	PPC_FUNC_PROLOGUE();
+}
+// The text databases (fnc_wording.cpp).
+PPC_FUNC_IMPL(__imp__sub_82D7FD88) {
+	PPC_FUNC_PROLOGUE();
+}
+// An online session message before there is a session (fnc_nullsession.cpp).
+PPC_FUNC_IMPL(__imp__sub_82E3E5A0) {
+	PPC_FUNC_PROLOGUE();
+}

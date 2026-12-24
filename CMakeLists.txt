@@ -52,6 +52,14 @@ set(BUILD_SHARED_LIBS OFF)
 set(WET_ROOT ${CMAKE_CURRENT_SOURCE_DIR})
 set(XR_DIR ${WET_ROOT}/thirdparty/XenonRecomp)
 set(WET_GENERATED_DIR ${WET_ROOT}/generated/ppc)
+set(WET_RECOMP_CONFIG FightNight_config.toml)
+# The game with Title Update #2 applied (Bare Knuckle mode), in a build folder
+# of its own next to the disc version's: tools/build.py --title-update.
+option(WET_FNC_TU2 "Build the game with Title Update #2 applied" OFF)
+if(WET_FNC_TU2)
+    set(WET_GENERATED_DIR ${WET_ROOT}/generated/ppc_tu2)
+    set(WET_RECOMP_CONFIG FightNight_TU2_config.toml)
+endif()
 
 # CI: build and link the whole runtime against a tiny stand-in for the generated
 # code (ci/stub_ppc), so Windows builds can be checked without any game files.
@@ -127,7 +135,7 @@ else()
     endif()
     add_custom_target(recompile
         COMMAND ${CMAKE_COMMAND} -E make_directory ${WET_GENERATED_DIR}
-        COMMAND ${WET_RECOMPILER} ${WET_ROOT}/config/FightNight_config.toml ${XR_DIR}/XenonUtils/ppc_context.h
+        COMMAND ${WET_RECOMPILER} ${WET_ROOT}/config/${WET_RECOMP_CONFIG} ${XR_DIR}/XenonUtils/ppc_context.h
         WORKING_DIRECTORY ${WET_ROOT}/config
         DEPENDS ${WET_RECOMPILER_DEPENDS}
         COMMENT "Recompiling game/extracted/default.xex into generated/ppc (re-run CMake configure afterwards)"
@@ -159,14 +167,20 @@ if(WIN32)
     set_target_properties(FightNightLauncher PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/runtime)
     target_compile_definitions(FightNightLauncher PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN)
     target_include_directories(FightNightLauncher PRIVATE ${WET_VERSION_INCLUDE} ${CMAKE_SOURCE_DIR}/runtime/src)
-    target_link_libraries(FightNightLauncher PRIVATE comctl32 comdlg32 shell32 winhttp advapi32 winmm ole32 windowscodecs uuid dxgi)
+    target_link_libraries(FightNightLauncher PRIVATE comctl32 comdlg32 shell32 winhttp advapi32 winmm ole32 uuid dxgi gdi32 gdiplus)
+    # Built with Title Update #2: that game's saves and DLC are in a folder of their own.
+    target_compile_definitions(FightNightLauncher PRIVATE FNC_LAUNCHER_ART $<$<BOOL:${WET_FNC_TU2}>:WET_FNC_TU2=1>)
+    if(WET_HAVE_SDL)   # controllers in the launcher, as in the game
+        target_link_libraries(FightNightLauncher PRIVATE SDL2::SDL2-static)
+        target_compile_definitions(FightNightLauncher PRIVATE LAUNCHER_HAVE_SDL=1)
+    endif()
     # Icon: launcher/game.ico, or your own launcher/launcher.ico (not in git) instead.
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/launcher.ico)
         set_source_files_properties(launcher/launcher.rc PROPERTIES COMPILE_DEFINITIONS WET_LAUNCHER_ICON
-                                    OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/launcher.ico)
+                                    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/launcher.ico;${CMAKE_CURRENT_SOURCE_DIR}/docs/banner.jpg")
     else()
         set_source_files_properties(launcher/launcher.rc PROPERTIES
-                                    OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher/game.ico)
+                                    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/launcher/game.ico;${CMAKE_CURRENT_SOURCE_DIR}/docs/banner.jpg")
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/launcher)
     if(MINGW)

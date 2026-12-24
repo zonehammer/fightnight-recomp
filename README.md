@@ -21,6 +21,24 @@ nothing derived from the game is ever committed.
 **Playable.** Menus, Champion mode, fights and saving work. Still early: please report
 anything that goes wrong with `fightnight.log` (next to the game's exe).
 
+### What's new in 0.2.0
+
+- **Bare Knuckle mode**, in Game Modes. It needs your own copies of Title Update #2 and the DLC
+  that brings the mode (the Fight Night Legends Pack). Setup and the launcher now take a Title
+  Update and build the game with it; without one you get the disc's version, as before.
+- **Fighter Lab** (F1 and launcher): change either fighter's body and stats far past the game's
+  limits. Size, head, neck, torso, arms, hands, legs and feet; power, toughness, stamina and
+  recovery. Ready-made fighters, and places to save your own. It applies during the fight.
+- **Gore**: more cuts, bruises and blood on the fighters, the canvas and in the air, up to 16x.
+  Off unless you turn it on, and it asks first: it is far bloodier than the game.
+- **No blood stoppages** (cheat): the referee doesn't stop the fight because of cuts.
+- **Button prompts match your controller**: PlayStation symbols with a PlayStation controller,
+  keys and mouse buttons with no controller, or pick one yourself.
+- **New launcher and F1 menu**, in the style of the game's own menus. Both work with a controller.
+- **The game's messages fit a PC**: "Online" for Xbox LIVE, and "device" for the console and its
+  storage, in English, French and German.
+- **Fixed a rare crash** a few seconds after starting.
+
 ### What's new in 0.1.14
 
 - **The F1 menu works with a controller:** hold **Back + Start** to open or close it. D-pad or left stick moves, A picks, B goes back or closes, LB / RB change tab.
@@ -95,7 +113,7 @@ anything that goes wrong with `fightnight.log` (next to the game's exe).
   package files (copied from your Xbox 360's `Content` folder, or from a USB stick
   formatted on the console). Each one is checked and unpacked into
   `game\hdd\content\45410915\00000002`, and the game finds it the next time it starts.
-  Title updates can't be used: the recomp is built from the disc's own version of the game.
+  (Since 0.2.0, Title Update #2 can be used too: see Installing.)
 
 ### What's new in 0.1.3
 
@@ -147,6 +165,9 @@ anything that goes wrong with `fightnight.log` (next to the game's exe).
 - Saves in `game\hdd` with automatic backups; achievements with pop-ups.
 - Settings overlay (F1), screenshots (F12), brightness / contrast / gamma / colour.
   Hold **Back + Start** on a controller to open the F1 menu: d-pad or left stick moves, A picks, B goes back or closes, LB / RB change tab.
+- **Bare Knuckle mode** with your own Title Update #2 and DLC, **Fighter Lab** (bodies and stats past
+  the game's limits) and a **gore** setting.
+- Button prompts for Xbox and PlayStation controllers, or keyboard and mouse.
 - Cheats in the launcher and the F1 menu; both show the same settings and save to `fightnight.ini`.
 - Hold **Back** on the pause menu to quit to desktop.
 - Launcher with settings and one-click updates.
@@ -162,11 +183,15 @@ You need your own Fight Night Champion disc image (tested with *Fight Night Cham
    **Install**. It downloads the build tools it needs (Git, CMake, Ninja, Clang, Python),
    gets this source code, extracts your disc and builds the game on your PC. The first build
    takes a while (10-30 minutes).
+   **Title Update and DLC (optional):** add your own Title Update #2 and DLC package files (from
+   your Xbox 360's `Content` folder) and Setup builds the game with them. Bare Knuckle mode needs
+   the Title Update and the DLC it comes in. Without them you get the disc's version of the game.
 3. Start **Fight Night Champion Recompiled** from the desktop shortcut: the launcher has the settings,
    then press **Play**. In game, F1 opens the settings overlay.
 
 The launcher's **Check for updates** / **Update now** gets and builds new releases; your
-saves and settings stay.
+saves and settings stay. To add the Title Update or DLC later, press **Add** next to *DLC and Title
+Update* in the launcher; your saves are copied over to the updated game.
 
 ## Building by hand
 
@@ -185,6 +210,9 @@ saves and settings stay.
 
    This extracts the disc into `game\extracted`, recompiles `default.xex` into
    `generated\ppc` and builds everything.
+   With your own Title Update #2 (the package, or a zip of it), also run
+   `python tools\build.py --title-update "D:\path\to\title update"`. It builds the updated game into
+   `build-tu2`, next to the disc's version; later rebuilds are just `python tools\build.py --title-update`.
 3. Run `build\runtime\FightNightLauncher.exe` (settings, then Play) or
    `build\runtime\FightNightRecomp.exe`. Problems: include `fightnight.log` (next to the exe).
 
@@ -210,6 +238,10 @@ saves and settings stay.
   reference for the console's behaviour.
 - [SDL2](https://www.libsdl.org/), [Dear ImGui](https://github.com/ocornut/imgui),
   [FFmpeg](https://ffmpeg.org/), [NVIDIA Image Scaling](https://github.com/NVIDIAGameWorks/NVIDIAImageScaling).
+
+- [Anton](https://fonts.google.com/specimen/Anton) and
+  [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed), the menus' fonts (SIL Open
+  Font License, [docs/fonts-licence.txt](docs/fonts-licence.txt)).
 
 ## Legal
 

@@ -1,5 +1,6 @@
 // Kernel-side services for the renderer (see renderer.h): guest-capable host
 // threads, interrupt delivery and physical-memory write watches.
+#include "../gore_paint.h"
 #include "../game.h"
 #include "gpu/renderer.h"
 #include "kernel/kernel.h"
@@ -18,6 +19,15 @@ namespace wet::outfit
     void TextureSeen(uint32_t phys, uint8_t* data, uint32_t format, uint32_t baseSize, uint32_t endian,
                      uint32_t mipPhys, uint8_t* mipData, uint32_t mipSize);
 }
+
+#if GAME_FNC
+namespace wet::fnc_prompts
+{
+    int Wanted();
+    void TextureSeen(uint32_t phys, uint8_t* data, uint32_t format, uint32_t w, uint32_t h, bool tiled, uint32_t endian,
+                     uint32_t pitch, uint32_t baseSize, int wanted);
+}
+#endif
 
 namespace wet::renderer_host
 {
@@ -69,6 +79,26 @@ namespace wet::renderer_host
     void WatchPhysical(uint32_t physStart, uint32_t length) { wet::WatchPhysical(physStart, length); }
     void SetPhysicalWriteCallback(void (*callback)(uint32_t, uint32_t)) { wet::SetPhysicalWriteCallback(callback); }
     void UnwatchPhysical(uint32_t start, uint32_t length) { wet::UnwatchPhysical(start, length); }
+    int WantedPrompts()
+    {
+#if GAME_FNC
+        return wet::fnc_prompts::Wanted();
+#else
+        return 0;
+#endif
+    }
+    void PromptTextureSeen(uint32_t phys, uint8_t* data, uint32_t format, uint32_t w, uint32_t h, bool tiled, uint32_t endian,
+                           uint32_t pitch, uint32_t baseSize, int wanted)
+    {
+#if GAME_FNC
+        wet::fnc_prompts::TextureSeen(phys, data, format, w, h, tiled, endian, pitch, baseSize, wanted);
+#endif
+    }
+    void BloodTextureSeen(uint32_t phys, uint8_t* data, uint32_t format, uint32_t w, uint32_t h, bool tiled, uint32_t endian,
+                          uint32_t mipPhys, uint8_t* mipData, uint32_t mipSize, uint32_t baseSize, float amount)
+    {
+        wet::gore_paint::TextureSeen(phys, data, format, w, h, tiled, endian, mipPhys, mipData, mipSize, baseSize, amount);
+    }
     void WorldTextureSeen(uint32_t phys, uint8_t* data, uint32_t format, uint32_t w, uint32_t h, bool tiled,
                           uint32_t endian, uint32_t pitch, uint32_t mipPhys, uint8_t* mipData, uint32_t mipSize,
                           uint32_t baseSize)

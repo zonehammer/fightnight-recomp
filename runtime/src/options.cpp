@@ -37,11 +37,13 @@ namespace wet::options
         std::atomic<int> s_aa{ 0 }, s_filter{ 0 }, s_fullscreen{ 0 }, s_showFps{ 0 }, s_sharpness{ 50 }, s_filmGrain{ 100 }, s_fov{ 90 }, s_widescreen{ 0 }, s_widescreenHud{ 1 }, s_hideBorders{ 0 }, s_vsync{ 0 }, s_buttonPrompts{ 0 }, s_mouseAim{ 1 }, s_mouseSens{ 50 }, s_mouseInvert{ 0 }, s_mouseDirect{ 1 }, s_mouseNative{ 1 }, s_skipIntro{ 1 }, s_musicMode{ 0 }, s_musicVolume{ 80 }, s_musicShuffle{ 1 }, s_outfit{ 0 }, s_hair{ 0 }, s_brightness{ 0 }, s_contrast{ 100 }, s_gamma{ 100 }, s_saturation{ 100 }, s_aniso{ 1 }, s_autoBackup{ 1 }, s_shaderCache{ 1 }, s_asyncShaders{ 1 }, s_shaderPreload{ 0 }, s_adaptiveWatch{ 1 }, s_refreshGpuMemory{ 0 }, s_gpuWait{ 1 }, s_rov{ 0 }, s_vibration{ 1 }, s_achievementPopups{ 1 }, s_motionBlur{ 1 }, s_depthOfField{ 1 }, s_cameraShake{ 1 }, s_language{ 0 }, s_cheatStamina{ 0 }, s_cheatKo{ 0 };
         std::atomic<int> s_cheats[int(Cheat::Count)]{};
         std::atomic<int> s_clockSpeed{ 1 };
+        std::atomic<int> s_gore{ 1 };
         int ValidClockSpeed(int x) { return x == 2 || x == 4 || x == 8 || x == 16 ? x : 1; }
         // ini key and comment of each Cheat
-        const char* const kCheatKeys[] = { "cheat_infinite_health", "cheat_super_punch", "cheat_weak_opponent", "cheat_no_opponent_recovery" };
+        const char* const kCheatKeys[] = { "cheat_infinite_health", "cheat_super_punch", "cheat_weak_opponent", "cheat_no_opponent_recovery", "no_blood_stoppage" };
         const char* const kCheatHelp[] = { "your fighter's health never drops", "your punches do 4x damage",
-                                           "the opponent's stamina stays low", "the opponent gets no health back between rounds" };
+                                           "the opponent's stamina stays low", "the opponent gets no health back between rounds",
+                                           "the referee never stops a fight because of cuts and blood" };
         int CheatIndex(const char* key)
         {
             for (int i = 0; i < int(Cheat::Count); i++)
@@ -210,10 +212,8 @@ namespace wet::options
 #endif
             std::fprintf(f, "# vsync: 1 = never tear (frames wait for the screen's refresh); 0 = present at once (best with G-Sync / FreeSync); restart\n");
             std::fprintf(f, "vsync = %d\n", s_vsync.load());
-#if !GAME_FNC
-            std::fprintf(f, "# button_prompts: 0 = automatic (keyboard / mouse with no controller at startup, PlayStation symbols with a PlayStation controller, else Xbox), 1 = Xbox, 2 = PlayStation, 3 = keyboard / mouse\n");
+            std::fprintf(f, "# button_prompts: 0 = automatic (keyboard / mouse with no controller connected, PlayStation symbols with a PlayStation controller, else Xbox), 1 = Xbox, 2 = PlayStation, 3 = keyboard / mouse\n");
             std::fprintf(f, "button_prompts = %d\n", s_buttonPrompts.load());
-#endif
             std::fprintf(f, "# mouse_aim: 1 = the mouse turns the camera / aims (right stick) while the game window is active\n");
             std::fprintf(f, "mouse_aim = %d\n", s_mouseAim.load());
             std::fprintf(f, "# mouse_sensitivity: 1-200; mouse_invert_y: 1 = up/down inverted\n");
@@ -242,6 +242,7 @@ namespace wet::options
             std::fprintf(f, "cheat_one_hit_ko = %d\n", s_cheatKo.load());
             for (int i = 0; i < int(Cheat::Count); i++)
                 std::fprintf(f, "# %s: 1 = %s\n%s = %d\n", kCheatKeys[i], kCheatHelp[i], kCheatKeys[i], s_cheats[i].load());
+            std::fprintf(f, "# gore: how much each punch cuts and bruises, and how much blood covers the fighters and the ring: 1 (normal), 2, 4, 8 or 16\ngore = %d\n", s_gore.load());
             std::fprintf(f, "# cheat_clock_speed: how much faster the round clock runs: 1 (normal), 2, 4, 8 or 16\ncheat_clock_speed = %d\n",
                          s_clockSpeed.load());
 #endif
@@ -294,6 +295,40 @@ namespace wet::options
             std::fprintf(f, "show_fps = %d\n", s_showFps.load());
             std::fclose(f);
         }
+    }
+
+    void ResetDefaults()
+    {
+        s_fps = 30;
+        s_showFps = 0;
+        s_sharpness = 50;
+        s_brightness = 0;
+        s_contrast = s_gamma = s_saturation = 100;
+        s_aniso = 1;
+        s_vsync = 0;
+        s_buttonPrompts = 0;
+        s_mouseAim = 1;
+        s_mouseSens = 50;
+        s_mouseInvert = 0;
+        s_skipIntro = 1;
+        s_autoBackup = 1;
+        s_shaderCache = 1;
+        s_asyncShaders = 1;
+        s_shaderPreload = 0;
+        s_rov = 0;
+        s_vibration = 1;
+        s_achievementPopups = 1;
+        s_videoMode = 1;
+        s_language = 0;
+        s_cheatStamina = 0;
+        s_cheatKo = 0;
+        for (auto& cheat : s_cheats)
+            cheat = 0;
+        s_clockSpeed = 1;
+        s_gore = 1;
+        ApplyFps();
+        Save();
+        Log("Options: reset to defaults");
     }
 
     // Handheld PCs (Ryzen Z1 Extreme class: ROG Ally, Legion Go): 720p upscaled
@@ -402,6 +437,7 @@ namespace wet::options
                 else if (!std::strcmp(key, "cheat_infinite_stamina")) s_cheatStamina = value != 0;
                 else if (!std::strcmp(key, "cheat_one_hit_ko")) s_cheatKo = value != 0;
                 else if (int c = CheatIndex(key); c >= 0) s_cheats[c] = value != 0;
+                else if (!std::strcmp(key, "gore")) s_gore = Clamp(value, 1, kGoreMost);
                 else if (!std::strcmp(key, "cheat_clock_speed")) s_clockSpeed = ValidClockSpeed(value);
                 else if (!std::strcmp(key, "music_mode")) s_musicMode = Clamp(value, 0, 2);
                 else if (!std::strcmp(key, "outfit_colour")) s_outfit = Clamp(value, 0, 7);
@@ -542,6 +578,8 @@ namespace wet::options
     int FilmGrain() { return s_filmGrain; }
     bool AsyncShaders() { return s_asyncShaders != 0; }
     bool ShaderPreload() { return s_shaderPreload != 0; }
+    void SetShaderPreload(bool v) { s_shaderPreload = v; Save(); }
+    void SetShaderCache(bool v) { s_shaderCache = v; Save(); }
     void SetAsyncShaders(bool v) { s_asyncShaders = v; Save(); }
     bool ShaderCache() { return s_shaderCache != 0; }
     bool MouseAim() { return s_mouseAim.load(std::memory_order_relaxed) != 0; }
@@ -564,6 +602,8 @@ namespace wet::options
     void SetCheatInfiniteStamina(bool v) { s_cheatStamina = v; Save(); }
     bool CheatOneHitKo() { return s_cheatKo.load(std::memory_order_relaxed) != 0; }
     void SetCheatOneHitKo(bool v) { s_cheatKo = v; Save(); }
+    int Gore() { return s_gore.load(std::memory_order_relaxed); }
+    void SetGore(int times) { s_gore = Clamp(times, 1, kGoreMost); Save(); }
     bool CheatOn(Cheat c) { return s_cheats[int(c)].load(std::memory_order_relaxed) != 0; }
     void SetCheat(Cheat c, bool v) { s_cheats[int(c)] = v; Save(); }
     int CheatClockSpeed() { return s_clockSpeed.load(std::memory_order_relaxed); }

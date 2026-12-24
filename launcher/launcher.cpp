@@ -1,6 +1,6 @@
-// Fight Night Launcher: a small settings window that edits fightnight.ini (the same file the
-// in-game F1 overlay uses) and starts FightNightRecomp.exe. Plain Win32 controls, no
-// dependencies. Keys it doesn't know are kept as they are.
+// Fight Night Launcher: a settings window that edits fightnight.ini (the same file the
+// in-game F1 menu uses) and starts FightNightRecomp.exe. Drawn by menu_ui.h, like the F1
+// menu; the smaller windows are plain Win32. Keys it doesn't know are kept as they are.
 #ifndef UNICODE
 #define UNICODE
 #endif
@@ -10,7 +10,9 @@
 #include "gpu_info.h"
 #include "look.h"
 #include "maintenance.h"
-#include "stfs.h"
+#include "menu_ui.h"
+#include "pad.h"
+#include "extras.h"
 #include <windows.h>
 #include <commdlg.h>
 #include <shlobj.h>
@@ -20,7 +22,6 @@
 #include <winhttp.h>
 #include <xinput.h>
 #include <mmsystem.h>
-#include <wincodec.h>
 
 #include <algorithm>
 #include <atomic>
@@ -118,20 +119,18 @@ namespace
         kShaderCache, kVideoMode, kPopups, kSkipIntro, kAniso, kSaveBackups, kBrightness, kBrightnessValue, kContrast, kContrastValue, kGamma, kGammaValue, kSaturation, kSaturationValue, kAsyncShaders, kShaderPreload, kLanguage,
         kStatus, kPlay, kSaves, kClearShaders, kKeyboard,
         kVsync, kCheckUpdates, kReportBug, kUpdateText, kPrompts,
-        kMonitor, kPadTest, kAchievements, kAddDlc, kHandheld, kRov,
+        kMonitor, kPadTest, kAchievements, kAddDlc, kHandheld, kRov, kReset, kHelp, kFooter,
+        kGore, kNoStoppage, kLabName, kLabPlace, kLabOk, kLabCancel,
         kCheatStamina, kCheatHealth, kCheatSuperPunch, kCheatKo, kCheatWeak, kCheatNoRecovery, kClockSpeed,
         kMenuOpenSaves = 500, kMenuBackup, kMenuImportZip, kMenuImportFolder, kMenuClearShaders, kMenuFreeSpace,
         kKeyFirst = 300,                       // one combo per keybinds action
         kKeysOk = kKeyFirst + wet::keybinds::kActionCount, kKeysReset, kKeysCancel,
+        kTabFirst = 600,                       // one per section
         kMouseFirst = 400,                     // one combo per mouse button
     };
 
     HWND s_window = nullptr, s_keysWindow = nullptr;
     HFONT s_font = nullptr, s_headingFont = nullptr, s_boldFont = nullptr;
-    // Section headings (gold, look.h) and the line each draws on to the right
-    // edge of its section, in client pixels.
-    std::vector<HWND> s_headings;
-    std::vector<RECT> s_headingLines;
     double s_scale = 1.0;
     fs::path s_dir, s_iniPath, s_gameDir, s_hddDir;
     Ini s_ini;
@@ -141,17 +140,10 @@ namespace
 
     int S(int v) { return int(v * s_scale + 0.5); }
 
-    HWND s_parent = nullptr;   // where Make() puts controls (the main window or the keyboard window)
-
-    int s_bannerHeight = 0;
-    constexpr int kWindowHeight = 658;   // logical pixels of controls below the banner
+    HWND s_parent = nullptr;   // where Make() puts controls (one of the smaller windows)
 
     HWND Make(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h, int id)
     {
-        if (s_parent == s_window)
-        {
-            y += s_bannerHeight;
-        }
         bool button = !lstrcmpiW(cls, L"BUTTON");
         if (button)
             style = fnlook::OwnerDrawn(style);
@@ -272,7 +264,7 @@ namespace
         case WM_DRAWITEM:
         {
             const auto& d = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
-            bool primary = d.CtlID == kPlay || d.CtlID == kKeysOk;
+            bool primary = d.CtlID == kKeysOk || d.CtlID == kLabOk;
             fnlook::DrawButton(d, primary, false, s_font, s_boldFont);
             return TRUE;
         }
@@ -321,84 +313,60 @@ namespace
         Make(L"BUTTON", L"Reset to defaults", BS_PUSHBUTTON | WS_TABSTOP, 12, by, 140, 28, kKeysReset);
         Make(L"BUTTON", L"OK", BS_DEFPUSHBUTTON | WS_TABSTOP, 338, by, 100, 28, kKeysOk);
         Make(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, 448, by, 100, 28, kKeysCancel);
-        s_parent = s_window;
         EnableWindow(s_window, FALSE);
         ShowWindow(s_keysWindow, SW_SHOW);
     }
 
-    void Label(const wchar_t* text, int x, int y, int w = 110) { Make(L"STATIC", text, SS_LEFT, x, y + 3, w, 18, 0); }
-
-    HWND Combo(int id, int x, int y, int w, std::initializer_list<const wchar_t*> items, int selected)
+    // ---- The options, a section at a time (menu_ui.h draws them) ----
+    using fnc::ui::Kind;
+    void AddSection(const wchar_t* name, const wchar_t* note, const wchar_t* help, bool lab = false)
     {
-        HWND c = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, x, y, w, 200, id);
+        auto& all = fnc::ui::s_sections;
+        const int i = int(all.size());
+        fnc::ui::Section section;
+        section.name = name, section.note = note, section.help = help, section.lab = lab;
+        section.tab = fnc::ui::Make(s_window, Kind::Tab, kTabFirst + i, name, 0, 0, 10, 10, help, i);
+        all.push_back(std::move(section));
+    }
+    HWND AddRow(Kind kind, int id, const wchar_t* label, const wchar_t* help, int index = 0)
+    {
+        auto& rows = fnc::ui::s_sections.back().rows;
+        rows.push_back(fnc::ui::Make(s_window, kind, id, label, 0, 0, 10, 10, help, index));
+        return rows.back();
+    }
+    HWND Combo(int id, const wchar_t* label, std::initializer_list<const wchar_t*> items, int selected, const wchar_t* help)
+    {
+        HWND c = AddRow(Kind::List, id, label, help);
         for (auto* item : items)
             SendMessageW(c, CB_ADDSTRING, 0, LPARAM(item));
         SendMessageW(c, CB_SETCURSEL, WPARAM(selected), 0);
         return c;
     }
-
-    HWND Check(int id, const wchar_t* text, int x, int y, bool on, int w = 250)
+    void Check(int id, const wchar_t* label, bool on, const wchar_t* help)
     {
-        HWND c = Make(L"BUTTON", text, BS_AUTOCHECKBOX | WS_TABSTOP, x, y, w, 20, id);
-        SendMessageW(c, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
-        return c;
+        SendMessageW(AddRow(Kind::Check, id, label, help), BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
     }
-
-    void UpdateValueLabel(int sliderId, int labelId, const wchar_t* suffix)
+    void Slider(int id, const wchar_t* label, int lo, int hi, int value, const wchar_t* suffix, const wchar_t* help)
     {
-        int v = int(SendMessageW(Item(sliderId), TBM_GETPOS, 0, 0));
-        wchar_t text[32];
-        std::swprintf(text, 32, L"%d%s", v, suffix);
-        SetWindowTextW(Item(labelId), text);
-    }
-
-    void Slider(int id, int labelId, int x, int y, int w, int lo, int hi, int value, const wchar_t* suffix)
-    {
-        HWND t = Make(TRACKBAR_CLASSW, L"", TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, x, y, w, 24, id);
+        HWND t = AddRow(Kind::Slider, id, label, help);
+        fnc::ui::Data(t)->suffix = suffix;
         SendMessageW(t, TBM_SETRANGE, TRUE, MAKELPARAM(lo, hi));
-        SendMessageW(t, TBM_SETPAGESIZE, 0, 10);
         SendMessageW(t, TBM_SETPOS, TRUE, value);
-        Make(L"STATIC", L"", SS_LEFT, x + w + 4, y + 3, 44, 18, labelId);
-        UpdateValueLabel(id, labelId, suffix);
     }
-
-    // A section: its title in gold capitals with a thin line on to the
-    // section's right edge (painted in WM_PAINT), like the game's menus.
-    void Group(const wchar_t* title, int x, int y, int w, int /*h*/)
+    void Button(int id, const wchar_t* label, const wchar_t* button, const wchar_t* help)
     {
-        std::wstring upper = title;
-        CharUpperBuffW(upper.data(), DWORD(upper.size()));
-        HWND h = Make(L"STATIC", upper.c_str(), SS_LEFT, x + 2, y - 2, w - 4, 20, 0);
-        SendMessageW(h, WM_SETFONT, WPARAM(s_headingFont), TRUE);
-        HDC dc = GetDC(h);
-        HGDIOBJ old = SelectObject(dc, s_headingFont);
-        SIZE size{};
-        GetTextExtentPoint32W(dc, upper.c_str(), int(upper.size()), &size);
-        SelectObject(dc, old);
-        ReleaseDC(h, dc);
-        RECT r;
-        GetWindowRect(h, &r);
-        MapWindowPoints(nullptr, s_parent, reinterpret_cast<POINT*>(&r), 2);
-        SetWindowPos(h, nullptr, 0, 0, size.cx + 2, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
-        int mid = (r.top + r.bottom) / 2;
-        s_headings.push_back(h);
-        s_headingLines.push_back(RECT{ r.left + size.cx + S(10), mid, S(x + w), mid + 1 });
+        fnc::ui::Data(AddRow(Kind::Button, id, label, help))->button = button;
     }
 
-    // WM_CTLCOLOR* for every window here: light text on the dark panels,
-    // headings in gold, input fields a shade lighter.
+    // WM_CTLCOLOR* for the smaller windows: light text on the dark panels,
+    // input fields a shade lighter.
     LRESULT Colours(UINT msg, WPARAM wp, LPARAM lp)
     {
         HDC dc = HDC(wp);
         HWND c = HWND(lp);
         if (msg != WM_CTLCOLORSTATIC)
             return fnlook::Colour(dc, fnlook::kText, true);
-        COLORREF text = fnlook::kText;
-        if (std::find(s_headings.begin(), s_headings.end(), c) != s_headings.end())
-            text = fnlook::kGold;
-        else if (!IsWindowEnabled(c))
-            text = fnlook::kOff;
-        return fnlook::Colour(dc, text, false);
+        return fnlook::Colour(dc, IsWindowEnabled(c) ? fnlook::kText : fnlook::kOff, false);
     }
 
     // game/extracted above the launcher's folder (as FightNightRecomp.exe looks for it).
@@ -415,151 +383,63 @@ namespace
         return {};
     }
 
-    // ---- Banner ----
-    // The picture across the top: launcher_banner.png / .jpg next to the
-    // launcher if you put one there, otherwise the game's own dashboard
-    // background, read from your disc (game\extracted\nxeart) when the
-    // launcher starts. Nothing of the game is stored with the launcher.
-    constexpr int kBannerWidth = 690, kBannerHeight = 150;
-    HBITMAP s_banner = nullptr;
-
-    std::vector<uint8_t> ReadAll(const fs::path& path)
+    // ---- The pictures ----
+    // The project's own (docs/banner.jpg), built into the launcher; the boxer on the right can be
+    // one of yours instead: launcher_banner.png / .jpg next to the launcher.
+    std::unique_ptr<Gdiplus::Bitmap> Decode(const void* data, size_t size)
     {
-        std::ifstream f(path, std::ios::binary);
-        return std::vector<uint8_t>(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-    }
-
-    // nxebg.jpg from the disc's NXE art package (an STFS package whose file
-    // table and files are in consecutive 4 KB blocks).
-    std::vector<uint8_t> DashboardBackground()
-    {
-        if (s_gameDir.empty())
-            return {};
-        std::vector<uint8_t> d = ReadAll(s_gameDir / "nxeart");
-        if (d.size() < 0x10000 || (std::memcmp(d.data(), "PIRS", 4) && std::memcmp(d.data(), "LIVE", 4) &&
-                                   std::memcmp(d.data(), "CON ", 4)))
-            return {};
-        static const char kName[] = "nxebg.jpg";
-        for (size_t entry = 0x1000; entry + 0x40 <= d.size(); entry += 0x40)
-        {
-            if (std::memcmp(&d[entry], kName, sizeof(kName)))
-                continue;
-            size_t table = entry & ~size_t(0xFFF);   // the file table is block 0
-            size_t block = d[entry + 0x2F] | (d[entry + 0x30] << 8) | (d[entry + 0x31] << 16);
-            size_t size = (size_t(d[entry + 0x34]) << 24) | (d[entry + 0x35] << 16) | (d[entry + 0x36] << 8) |
-                          d[entry + 0x37];
-            size_t start = table + block * 0x1000;
-            if (size < 4 || start + size > d.size() || d[start] != 0xFF || d[start + 1] != 0xD8 ||
-                d[start + size - 2] != 0xFF || d[start + size - 1] != 0xD9)
-                return {};   // not stored in one piece: no banner rather than a broken one
-            return std::vector<uint8_t>(d.begin() + start, d.begin() + start + size);
-        }
-        return {};
-    }
-
-    // Decodes an image, crops it to the banner's shape (from the top, or the
-    // middle for your own picture) and scales it to width x height pixels.
-    HBITMAP DecodeBanner(const std::vector<uint8_t>& data, bool fromTop, int width, int height)
-    {
-        IWICImagingFactory* wic = nullptr;
-        if (data.empty() || FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
-                                                    IID_PPV_ARGS(&wic))))
+        HGLOBAL memory = size ? GlobalAlloc(GMEM_MOVEABLE, size) : nullptr;
+        if (!memory)
             return nullptr;
-        HBITMAP result = nullptr;
-        IWICStream* stream = nullptr;
-        IWICBitmapDecoder* decoder = nullptr;
-        IWICBitmapFrameDecode* frame = nullptr;
-        IWICFormatConverter* converter = nullptr;
-        IWICBitmapClipper* clipper = nullptr;
-        IWICBitmapScaler* scaler = nullptr;
-        UINT w = 0, h = 0;
-        if (SUCCEEDED(wic->CreateStream(&stream)) &&
-            SUCCEEDED(stream->InitializeFromMemory(const_cast<BYTE*>(data.data()), DWORD(data.size()))) &&
-            SUCCEEDED(wic->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) &&
-            SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetSize(&w, &h)) && w && h &&
-            SUCCEEDED(wic->CreateFormatConverter(&converter)) &&
-            SUCCEEDED(converter->Initialize(frame, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr,
-                                            0.0, WICBitmapPaletteTypeCustom)))
-        {
-            // Largest part of the image with the banner's shape.
-            WICRect crop{ 0, 0, INT(w), INT(h) };
-            if (uint64_t(w) * height > uint64_t(h) * width)
-            {
-                crop.Width = INT(uint64_t(h) * width / height);
-                crop.X = (INT(w) - crop.Width) / 2;
-            }
-            else
-            {
-                crop.Height = INT(uint64_t(w) * height / width);
-                crop.Y = fromTop ? 0 : (INT(h) - crop.Height) / 2;
-            }
-            std::vector<uint8_t> pixels(size_t(width) * height * 4);
-            if (SUCCEEDED(wic->CreateBitmapClipper(&clipper)) && SUCCEEDED(clipper->Initialize(converter, &crop)) &&
-                SUCCEEDED(wic->CreateBitmapScaler(&scaler)) &&
-                // 4 = high-quality cubic (Windows 10; not in every SDK's headers).
-                (SUCCEEDED(scaler->Initialize(clipper, width, height, WICBitmapInterpolationMode(4))) ||
-                 SUCCEEDED(scaler->Initialize(clipper, width, height, WICBitmapInterpolationModeFant))) &&
-                SUCCEEDED(scaler->CopyPixels(nullptr, width * 4, UINT(pixels.size()), pixels.data())))
-            {
-                BITMAPINFO bi{};
-                bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-                bi.bmiHeader.biWidth = width;
-                bi.bmiHeader.biHeight = -height;   // top-down
-                bi.bmiHeader.biPlanes = 1;
-                bi.bmiHeader.biBitCount = 32;
-                bi.bmiHeader.biCompression = BI_RGB;
-                void* bits = nullptr;
-                result = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-                if (result && bits)
-                    std::memcpy(bits, pixels.data(), pixels.size());
-            }
-        }
-        for (IUnknown* u : std::initializer_list<IUnknown*>{ scaler, clipper, converter, frame, decoder, stream, wic })
-            if (u)
-                u->Release();
-        return result;
+        std::memcpy(GlobalLock(memory), data, size);
+        GlobalUnlock(memory);
+        IStream* stream = nullptr;
+        if (FAILED(CreateStreamOnHGlobal(memory, TRUE, &stream)))
+            return nullptr;
+        auto picture = std::make_unique<Gdiplus::Bitmap>(stream);   // keeps the stream
+        stream->Release();
+        if (picture->GetLastStatus() != Gdiplus::Ok || !picture->GetWidth())
+            return nullptr;
+        return picture;
     }
-
-    void LoadBanner()
+    void LoadPictures()
     {
+        if (HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(100), MAKEINTRESOURCEW(10)))   // RCDATA
+            fnc::ui::s_art = Decode(LockResource(LoadResource(nullptr, r)), SizeofResource(nullptr, r));
         for (const char* name : { "launcher_banner.png", "launcher_banner.jpg", "launcher_banner.jpeg" })
-            if (fs::exists(s_dir / name))
-                if ((s_banner = DecodeBanner(ReadAll(s_dir / name), false, S(kBannerWidth), S(kBannerHeight))))
-                    break;
-        if (!s_banner)
-            s_banner = DecodeBanner(DashboardBackground(), true, S(kBannerWidth), S(kBannerHeight));
-        s_bannerHeight = s_banner ? kBannerHeight + 4 : 0;   // + the red bar under it
+            if (!fnc::ui::s_own && fs::exists(s_dir / name))
+            {
+                std::ifstream f(s_dir / name, std::ios::binary);
+                const std::vector<char> data{ std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>() };
+                fnc::ui::s_own = Decode(data.data(), data.size());
+            }
     }
 
-    void PaintBanner(HWND hwnd)
-    {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(hwnd, &ps);
-        if (s_banner)
-        {
-            HDC mem = CreateCompatibleDC(dc);
-            HGDIOBJ old = SelectObject(mem, s_banner);
-            BitBlt(dc, 0, 0, S(kBannerWidth), S(kBannerHeight), mem, 0, 0, SRCCOPY);
-            SelectObject(mem, old);
-            DeleteDC(mem);
-            fnlook::RedBar(dc, S(kBannerWidth), S(kBannerHeight), S(4), S(120), S(30), S(11));
-        }
-        for (const RECT& r : s_headingLines)
-            fnlook::Fill(dc, r.left, r.top, r.right, r.bottom, fnlook::kFieldLine);
-        EndPaint(hwnd, &ps);
-    }
-
+    // The line under the footer: the version, or what's missing.
     void UpdateStatus()
     {
         std::wstring text;
+        const bool ready = fs::exists(s_dir / "FightNightRecomp.exe") && !s_gameDir.empty();
         if (!fs::exists(s_dir / "FightNightRecomp.exe"))
-            text = L"FightNightRecomp.exe is missing - the launcher must be next to it.";
+            text = L"FightNightRecomp.exe is missing: the launcher must be next to it.";
         else if (s_gameDir.empty())
             text = L"Game files not found: put your extracted disc in game\\extracted (with default.xex).";
         else
-            text = L"Game files: " + s_gameDir.wstring();
+        {
+            text = L"Version " + std::wstring(WET_VERSION, WET_VERSION + std::strlen(WET_VERSION));
+#if WET_FNC_TU2
+            text += L"     Title Update #2";
+#endif
+            std::error_code ec;
+            int packs = 0;
+            for (fs::directory_iterator it(wet::extras::DlcFolder(s_hddDir), ec), end; !ec && it != end; it.increment(ec))
+                packs += it->is_directory(ec);
+            if (packs)
+                text += L"     " + std::to_wstring(packs) + (packs == 1 ? L" DLC pack installed" : L" DLC packs installed");
+        }
+        fnc::ui::Data(Item(kStatus))->value = !ready;   // gold: needs attention
         SetWindowTextW(Item(kStatus), text.c_str());
-        EnableWindow(Item(kPlay), fs::exists(s_dir / "FightNightRecomp.exe") && !s_gameDir.empty());
+        EnableWindow(Item(kPlay), ready);
     }
 
     bool Checked(int id) { return SendMessageW(Item(id), BM_GETCHECK, 0, 0) == BST_CHECKED; }
@@ -588,6 +468,7 @@ namespace
         s_ini.Set("mouse_invert_y", Checked(kInvertY));
         s_ini.Set("vibration", Checked(kVibration));
         s_ini.Set("rov", Checked(kRov));
+        s_ini.Set("button_prompts", Selected(kPrompts));
         // Cheats: the same keys as F1 > Cheats
         s_ini.Set("cheat_infinite_stamina", Checked(kCheatStamina));
         s_ini.Set("cheat_infinite_health", Checked(kCheatHealth));
@@ -596,6 +477,8 @@ namespace
         s_ini.Set("cheat_weak_opponent", Checked(kCheatWeak));
         s_ini.Set("cheat_no_opponent_recovery", Checked(kCheatNoRecovery));
         s_ini.Set("cheat_clock_speed", 1 << std::max(0, Selected(kClockSpeed)));
+        s_ini.Set("gore", 1 << std::max(0, Selected(kGore)));
+        s_ini.Set("no_blood_stoppage", Checked(kNoStoppage));
         s_ini.Set("shader_cache", Checked(kShaderCache));
         s_ini.Set("video_mode", Checked(kVideoMode));
         s_ini.Set("achievement_popups", Checked(kPopups));
@@ -610,6 +493,8 @@ namespace
             s_ini.Set("language", kLanguageIds[pick >= 0 && pick < 6 ? pick : 0]);
         }
         s_ini.SetString("monitor", ChosenMonitor(Selected(kMonitor)));
+        if (fnc::ui::s_labChanged && fnc::ui::s_lab.Save(s_dir / "fighterlab.ini"))
+            fnc::ui::s_labChanged = false;
         if (!s_ini.Save(s_iniPath))
             MessageBoxW(s_window, L"Could not save fightnight.ini.", L"Fight Night Launcher", MB_ICONERROR);
     }
@@ -899,35 +784,29 @@ namespace
                     L"Fight Night Launcher", ok ? MB_ICONINFORMATION : MB_ICONWARNING);
     }
 
-    // A small menu under a button.
-    int ButtonMenu(int buttonId, std::initializer_list<std::pair<int, const wchar_t*>> items)
+    // A small menu under a row's button.
+    int ButtonMenu(int row, std::initializer_list<std::pair<int, const wchar_t*>> items)
     {
-        HMENU menu = CreatePopupMenu();
+        std::vector<fnc::ui::MenuItem> list;
         for (auto& [id, text] : items)
-            AppendMenuW(menu, id ? MF_STRING : MF_SEPARATOR, id, text);
-        RECT r;
-        GetWindowRect(Item(buttonId), &r);
-        int pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, r.left, r.bottom, 0, s_window, nullptr);
-        DestroyMenu(menu);
-        return pick;
+            list.push_back({ id, text ? text : L"", false });
+        return fnc::ui::PickFrom(s_window, list, fnc::ui::Below(Item(row), fnc::ui::kPanelW - 8), TPM_RIGHTALIGN);
     }
 
-    // ---- DLC ----
-    // Downloadable content goes in game\hdd\content\45410915\00000002, one folder
-    // per package (named as the package file), with its name for the game's
-    // menus beside it (<folder>.name, UTF-16). The game lists that folder when it
-    // starts. Packages (LIVE / PIRS / CON files) are unpacked there (stfs.h).
-    fs::path DlcFolder() { return s_hddDir / L"content" / L"45410915" / L"00000002"; }
+    // ---- DLC and the Title Update (extras.h) ----
+    void RunSetup(const std::wstring& arguments);
 
+    // DLC packages are unpacked for the game to find when it starts. Title Update #2
+    // is built into the game, so Setup rebuilds it with that.
     void AddDlc()
     {
         std::vector<wchar_t> buffer(32768, L'\0');
         OPENFILENAMEW ofn{ sizeof(ofn) };
         ofn.hwndOwner = s_window;
-        ofn.lpstrFilter = L"Xbox 360 content packages (all files)\0*.*\0";
+        ofn.lpstrFilter = L"Title Update and DLC packages (all files)\0*.*\0";
         ofn.lpstrFile = buffer.data();
         ofn.nMaxFile = DWORD(buffer.size());
-        ofn.lpstrTitle = L"Your Fight Night Champion DLC package files (from your Xbox 360's Content folder)";
+        ofn.lpstrTitle = L"Your Fight Night Champion Title Update and DLC package files";
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
         if (!GetOpenFileNameW(&ofn))
             return;
@@ -941,46 +820,25 @@ namespace
 
         SetCursor(LoadCursorW(nullptr, IDC_WAIT));
         std::wstring added, problems;
-        std::error_code ec;
-        for (const fs::path& file : files)
+        fs::path titleUpdate;
+        for (const fs::path& path : files)
         {
-            wet::stfs::Reader package(file);
-            std::wstring name = file.filename().wstring();
-            std::string why;
-            if (!package.Ok())
-                why = package.Info().error;
-            else if (package.Info().titleId != 0x45410915)
+            wet::extras::File file = wet::extras::Identify(path);
+            if (file.kind == wet::extras::Kind::Dlc && wet::extras::AddDlc(file, s_hddDir))
             {
-                char text[96];
-                std::snprintf(text, sizeof text, "it's for another game (title ID %08X)", package.Info().titleId);
-                why = text;
+                added += L"  \u2022 " + file.name + L"\n";
+                continue;
             }
-            else if (package.Info().contentType == 0x000B0000)
-                why = "it's a title update, which the recomp can't use (it's built from the disc's version)";
-            else if (package.Info().contentType != 0x00000002)
+            if (file.kind == wet::extras::Kind::TitleUpdate)
             {
-                char text[96];
-                std::snprintf(text, sizeof text, "it isn't DLC (content type %08X)", package.Info().contentType);
-                why = text;
+#if WET_FNC_TU2
+                file.why = L"Title Update #2 is already built into this game";
+#else
+                titleUpdate = path;
+                continue;
+#endif
             }
-            if (why.empty())
-            {
-                fs::path to = DlcFolder() / file.filename();
-                fs::remove_all(to, ec);
-                if (package.ExtractTo(to))
-                {
-                    std::u16string shown = package.Info().displayName;
-                    std::ofstream nameFile(DlcFolder() / (file.filename().wstring() + L".name"), std::ios::binary);
-                    for (char16_t c : shown)
-                        nameFile.put(char(c & 0xFF)).put(char(c >> 8));
-                    std::wstring title(shown.begin(), shown.end());
-                    added += L"  \u2022 " + (title.empty() ? name : title) + L"\n";
-                    continue;
-                }
-                why = package.Info().error;
-                fs::remove_all(to, ec);
-            }
-            problems += L"  \u2022 " + name + L": " + std::wstring(why.begin(), why.end()) + L"\n";
+            problems += L"  \u2022 " + file.name + L": " + file.why + L"\n";
         }
         SetCursor(LoadCursorW(nullptr, IDC_ARROW));
         std::wstring text;
@@ -988,7 +846,15 @@ namespace
             text += L"Added:\n" + added + L"\nStart the game (or restart it) to use it.";
         if (!problems.empty())
             text += std::wstring(text.empty() ? L"" : L"\n\n") + L"Not added:\n" + problems;
-        MessageBoxW(s_window, text.c_str(), L"Fight Night Launcher - DLC", added.empty() ? MB_ICONWARNING : MB_ICONINFORMATION);
+        if (!text.empty())
+            MessageBoxW(s_window, text.c_str(), L"Fight Night Launcher - DLC", added.empty() ? MB_ICONWARNING : MB_ICONINFORMATION);
+        if (!titleUpdate.empty() &&
+            MessageBoxW(s_window,
+                        L"Rebuild the game with this Title Update?\n\nIt adds Bare Knuckle mode (with the DLC it comes in). The "
+                        L"launcher closes, Setup checks the file, gets the latest version and builds it (10-30 minutes), then "
+                        L"the launcher opens again. Your saves, DLC and settings are copied over. Close the game first.",
+                        L"Fight Night Launcher - Title Update", MB_YESNO | MB_ICONQUESTION) == IDYES)
+            RunSetup(L" --extra \"" + titleUpdate.wstring() + L"\"");
     }
 
     void OpenSaves()
@@ -1019,6 +885,7 @@ namespace
 
     // ---- Update check: the latest release on GitHub vs. this build ----
     constexpr UINT kUpdateResult = WM_APP + 1;   // lParam: new std::wstring*
+    constexpr UINT kGoreAsk = WM_APP + 40;
 
     std::string HttpsGet(const wchar_t* host, const wchar_t* path)
     {
@@ -1078,10 +945,7 @@ namespace
 
     std::atomic<bool> s_updateAvailable{ false };
 
-    // Update now: Setup (built with the launcher) updates the source to the
-    // latest release and rebuilds. It runs from a copy, since the build replaces
-    // the programs in this folder, and the launcher closes so its exe can be replaced.
-    void UpdateNow()
+    bool CanRunSetup()
     {
         fs::path repo = s_dir.parent_path().parent_path();   // <repo>\build\runtime
         fs::path setup = s_dir / L"FightNightSetup.exe";
@@ -1094,20 +958,40 @@ namespace
                         L"Fight Night Launcher", MB_ICONINFORMATION);
             ShellExecuteW(s_window, L"open", L"https://github.com/zonehammer/fightnight-recomp/releases/latest", nullptr,
                           nullptr, SW_SHOWNORMAL);
-            return;
+            return false;
         }
+        return true;
+    }
+
+    void UpdateNow()
+    {
+        if (!CanRunSetup())
+            return;
         if (MessageBoxW(s_window,
                         L"Update to the latest version?\n\nThe launcher closes, Setup downloads the new code and "
                         L"rebuilds (a few minutes, longer if the tools have to be downloaded again), then the launcher "
                         L"opens again. Your saves and settings stay. Close the game first.",
                         L"Fight Night Launcher", MB_YESNO | MB_ICONQUESTION) != IDYES)
             return;
+        RunSetup(L"");
+    }
+
+    // Setup (built with the launcher) updates the source to the latest release and
+    // rebuilds. It runs from a copy, since the build replaces the programs in this
+    // folder, and the launcher closes so its exe can be replaced.
+    void RunSetup(const std::wstring& arguments)
+    {
+        if (!CanRunSetup())
+            return;
+        std::error_code ec;
+        fs::path repo = s_dir.parent_path().parent_path();
+        fs::path setup = s_dir / L"FightNightSetup.exe";
         SaveSettings();
         wchar_t tmp[MAX_PATH];
         GetTempPathW(MAX_PATH, tmp);
         fs::path copy = fs::path(tmp) / L"FightNightSetup-update.exe";
         fs::copy_file(setup, copy, fs::copy_options::overwrite_existing, ec);
-        std::wstring cmd = L"\"" + copy.wstring() + L"\" --update \"" + repo.parent_path().wstring() + L"\"";
+        std::wstring cmd = L"\"" + copy.wstring() + L"\" --update \"" + repo.parent_path().wstring() + L"\"" + arguments;
         STARTUPINFOW si{ sizeof(si) };
         PROCESS_INFORMATION pi{};
         if (ec || !CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, tmp, &si, &pi))
@@ -1269,8 +1153,10 @@ namespace
         return std::string(w.begin(), w.end());   // \\.\DISPLAYn: ASCII
     }
 
-    // ---- Small tool windows: achievements, controller test ----
+    // ---- Small tool windows: achievements, controller test, saving a fighter ----
     HWND s_toolWindow = nullptr;
+    int s_labCorner = 0;
+    int s_gore = 0;   // the level in use: 0 is the game's own
 
     HWND OpenTool(const wchar_t* cls, const wchar_t* title, int w, int h)
     {
@@ -1460,10 +1346,60 @@ namespace
         return out;
     }
 
+    // Fighter Lab: a name and one of the ten places.
+    void OpenLabSave(int corner)
+    {
+        using namespace fnc::ui;
+        s_labCorner = corner;
+        HWND w = OpenTool(L"FightNightLauncherTool", corner ? L"Save the opponent" : L"Save your fighter", 380, 126);
+        s_parent = w;
+        Make(L"STATIC", L"Name", SS_LEFT, 14, 17, 60, 18, 0);
+        const std::string now = s_lab.corner[corner].name;
+        HWND edit = Make(L"EDIT", now == "Normal" ? L"" : fnc::ui::Wide(now).c_str(), WS_TABSTOP | WS_BORDER | ES_AUTOHSCROLL, 80, 14, 284, 24, kLabName);
+        SendMessageW(edit, EM_LIMITTEXT, 31, 0);
+        Make(L"STATIC", L"Place", SS_LEFT, 14, 51, 60, 18, 0);
+        HWND place = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 80, 48, 284, 300, kLabPlace);
+        int first = 0;
+        for (int i = wet::fighterlab::kSlots; i-- > 0;)
+            if (s_lab.slot[i].name.empty())
+                first = i;
+        for (int i = 0; i < wet::fighterlab::kSlots; i++)
+            SendMessageW(place, CB_ADDSTRING, 0,
+                         LPARAM((std::to_wstring(i + 1) + L".  " + (s_lab.slot[i].name.empty() ? L"(empty)" : fnc::ui::Wide(s_lab.slot[i].name))).c_str()));
+        SendMessageW(place, CB_SETCURSEL, WPARAM(first), 0);
+        Make(L"BUTTON", L"Save", BS_DEFPUSHBUTTON | WS_TABSTOP, 160, 86, 98, 28, kLabOk);
+        Make(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, 266, 86, 98, 28, kLabCancel);
+        ShowWindow(w, SW_SHOW);
+        SetFocus(edit);
+        SendMessageW(edit, EM_SETSEL, 0, -1);
+    }
+    void SaveFighter(HWND w)
+    {
+        wchar_t text[64] = {};
+        GetDlgItemTextW(w, kLabName, text, 64);
+        const int place = std::max(0, int(SendMessageW(GetDlgItem(w, kLabPlace), CB_GETCURSEL, 0, 0)));
+        char name[200] = {};
+        WideCharToMultiByte(CP_UTF8, 0, text, -1, name, int(sizeof name) - 1, nullptr, nullptr);
+        std::string clean;
+        for (const char* p = name; *p; p++)   // | parts the fields of fighterlab.ini
+            clean += *p == '|' ? '/' : *p;
+        auto fighter = fnc::ui::s_lab.corner[s_labCorner];
+        fighter.name = Ini::Trim(clean).empty() ? "Fighter " + std::to_string(place + 1) : Ini::Trim(clean);
+        fnc::ui::s_lab.slot[place] = fighter;
+        fnc::ui::LabUse(s_labCorner, fighter);
+        DestroyWindow(w);
+    }
+
     LRESULT CALLBACK ToolProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         switch (msg)
         {
+        case WM_COMMAND:
+            if (LOWORD(wp) == kLabOk || (LOWORD(wp) == IDOK && GetDlgItem(hwnd, kLabName)))
+                SaveFighter(hwnd);
+            else if (LOWORD(wp) == kLabCancel || LOWORD(wp) == IDCANCEL)
+                DestroyWindow(hwnd);
+            return 0;
         case WM_TIMER:
             if (wp == kPadTimer)
             {
@@ -1481,13 +1417,14 @@ namespace
         case WM_DRAWITEM:
         {
             const auto& d = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
-            bool primary = d.CtlID == kPlay || d.CtlID == kKeysOk;
+            bool primary = d.CtlID == kKeysOk || d.CtlID == kLabOk;
             fnlook::DrawButton(d, primary, false, s_font, s_boldFont);
             return TRUE;
         }
         case WM_DESTROY:
             KillTimer(hwnd, kPadTimer);
             if (hwnd == s_toolWindow) s_toolWindow = nullptr;
+            SetForegroundWindow(s_window);
             return 0;
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
@@ -1515,136 +1452,222 @@ namespace
         auto clampIni = [&](const char* key, int def, int lo, int hi) {
             return std::min(std::max(ini.Get(key, def), lo), hi);
         };
-        // Display
-        Group(L"Display", 10, 8, 330, 170);
-        Label(L"Frame rate", 22, 30);
-        int fps = ini.Get("fps", 30), fpsIndex = -1;
-        for (size_t i = 0; i < s_fpsValues.size(); i++)
-            if (s_fpsValues[i] == fps)
-                fpsIndex = int(i);
-        HWND fpsCombo = Combo(kFps, 140, 28, 186,
-                              { L"30 (original)", L"40 (handheld)", L"60", L"120", L"144", L"165", L"240", L"360", L"Match monitor" }, 0);
-        if (fpsIndex < 0)
-        {
-            // A custom rate from fightnight.ini: keep it as its own choice.
-            std::wstring text = std::to_wstring(fps) + L" (fightnight.ini)";
-            SendMessageW(fpsCombo, CB_ADDSTRING, 0, LPARAM(text.c_str()));
-            s_fpsValues.push_back(fps);
-            fpsIndex = int(s_fpsValues.size()) - 1;
-        }
-        SendMessageW(fpsCombo, CB_SETCURSEL, WPARAM(fpsIndex), 0);
-        Label(L"Resolution", 22, 60);
-        Combo(kResolution, 140, 58, 186, { L"720p (original)", L"1440p", L"2160p (4K)" },
-              clampIni("resolution_scale", 1, 1, 3) - 1);
-        Check(kFullscreen, L"Fullscreen", 22, 90, ini.Get("fullscreen", 0) != 0, 140);
-        Check(kShowFps, L"Show FPS counter", 170, 90, ini.Get("show_fps", 0) != 0, 160);
-        Check(kVideoMode, L"Videos at 30 FPS", 22, 114, ini.Get("video_mode", 1) != 0, 140);
-        Check(kSkipIntro, L"Skip intro movies", 170, 114, ini.Get("skip_intro", 1) != 0, 160);
+        auto on = [&](const char* key, int def) { return ini.Get(key, def) != 0; };
+        auto power = [&](const char* key, int most) {   // 1, 2, 4, 8 ...: which one
+            int v = ini.Get(key, 1), pick = 0;
+            while (pick < most && (1 << pick) < v)
+                pick++;
+            return pick;
+        };
+
+        AddSection(L"General", L"Saved when you fight or close", L"Language, button prompts, saves and DLC.");
         {
             static const int kLanguageIds[] = { 0, 1, 3, 4, 5, 6 };
             int lang = ini.Get("language", 0), pick = 0;
             for (int i = 0; i < 6; i++)
                 if (kLanguageIds[i] == lang)
                     pick = i;
-            Label(L"Language", 22, 144);
-            Combo(kLanguage, 140, 142, 186,
-                  { L"Automatic (Windows)", L"English", L"Deutsch", L"Français", L"Español", L"Italiano" }, pick);
+            Combo(kLanguage, L"Language", { L"Automatic (Windows)", L"English", L"Deutsch", L"Français", L"Español", L"Italiano" }, pick, L"Text and speech.");
         }
+        Combo(kPrompts, L"Button prompts", { L"Automatic", L"Xbox", L"PlayStation", L"Keyboard / mouse" }, clampIni("button_prompts", 0, 0, 3),
+              L"Automatic: keyboard and mouse with no controller connected, PlayStation symbols with a PlayStation controller, Xbox otherwise.");
+        Check(kShowFps, L"FPS counter", on("show_fps", 0), L"Shows the frame rate at the top left while you play.");
+        Check(kSkipIntro, L"Skip intro movies", on("skip_intro", 1), L"Straight to the title screen at startup (no logo and legal movies).");
+        Check(kPopups, L"Achievement pop-ups", on("achievement_popups", 1), L"Shows a pop-up when you unlock an achievement.");
+        Check(kSaveBackups, L"Back up saves at start", on("save_backups", 1),
+              L"Each start copies the saves and achievements to save-backups, next to the saves; the last 10 are kept.");
+        Button(kSaves, L"Saves", L"Manage", L"Open the saves folder, back your saves up, or import them from a backup, Xenia or another PC.");
+        Button(kAddDlc, L"DLC and Title Update", L"Add", L"Adds your own Fight Night Champion DLC packages, or Title Update #2 (Bare Knuckle mode).");
+        Button(kClearShaders, L"Clean up", L"Choose", L"Free up disk space, or clear the shader cache.");
 
-        // Graphics
-        Group(L"Graphics", 350, 8, 330, 170);
-        Label(L"Scaling", 362, 30, 90);
-        Combo(kFilter, 460, 28, 206, { L"Bilinear", L"AMD CAS (sharpen)", L"AMD FSR (upscale)", L"NVIDIA NIS (upscale)" },
-              clampIni("filter", 0, 0, 3));
-        Label(L"NIS sharpness", 362, 60, 90);
-        Slider(kSharpness, kSharpnessValue, 456, 58, 160, 0, 100, ini.Get("sharpness", 50), L"%");
-        Label(L"Anti-aliasing", 362, 88, 90);
-        Combo(kAntialiasing, 460, 86, 206, { L"Off", L"FXAA", L"FXAA (extreme)", L"SMAA (sharper)" },
-              clampIni("antialiasing", 0, 0, 3));
-        Check(kAniso, L"16x texture filtering", 362, 116, ini.Get("anisotropic_filtering", 1) != 0, 150);
-        Check(kVsync, L"V-Sync (off for G-Sync)", 517, 116, ini.Get("vsync", 0) != 0, 155);
-        Label(L"Monitor", 362, 144, 56);
-        FillMonitors(Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 420, 142, 136, 200, kMonitor),
-                     ini.GetString("monitor", ""));
-        Make(L"BUTTON", L"Handheld preset", BS_PUSHBUTTON | WS_TABSTOP, 562, 141, 104, 24, kHandheld);
+        AddSection(L"Display", L"Saved when you fight or close", L"Monitor, window, resolution and V-Sync.");
+        FillMonitors(AddRow(Kind::List, kMonitor, L"Monitor", L"The screen the game opens on."), ini.GetString("monitor", ""));
+        Check(kFullscreen, L"Fullscreen", on("fullscreen", 0), L"Fills the screen. F11 does the same in the game.");
+        Combo(kResolution, L"Resolution", { L"720p (original)", L"1440p", L"2160p (4K)" }, clampIni("resolution_scale", 1, 1, 3) - 1,
+              L"The game renders at this resolution.");
+        Check(kVsync, L"V-Sync", on("vsync", 0), L"No tearing. Turn off for G-Sync / FreeSync.");
 
-        // Controls
-        Group(L"Controls", 10, 186, 330, 160);
-        Check(kMouseAim, L"Mouse aim (WASD + mouse)", 22, 204, ini.Get("mouse_aim", 1) != 0, 200);
-        Check(kInvertY, L"Invert Y", 230, 204, ini.Get("mouse_invert_y", 0) != 0, 100);
-        Label(L"Mouse sensitivity", 22, 234);
-        Slider(kSensitivity, kSensitivityValue, 136, 232, 150, 1, 200, ini.Get("mouse_sensitivity", 50), L"");
-        Check(kVibration, L"Vibration", 22, 264, ini.Get("vibration", 1) != 0, 100);
-        Make(L"BUTTON", L"Key / mouse...", BS_PUSHBUTTON | WS_TABSTOP, 216, 260, 110, 26, kKeyboard);
+        AddSection(L"Graphics", L"What the picture looks like", L"Anti-aliasing, scaling and the look of the picture.");
+        Combo(kAntialiasing, L"Anti-aliasing", { L"Off", L"FXAA", L"FXAA (extreme)", L"SMAA (sharper)" }, clampIni("antialiasing", 0, 0, 3),
+              L"Smooths jagged edges. SMAA keeps the picture sharpest.");
+        Combo(kFilter, L"Scaling", { L"Bilinear", L"AMD CAS (sharpen)", L"AMD FSR (upscale)", L"NVIDIA NIS (upscale)" }, clampIni("filter", 0, 0, 3),
+              L"How the picture is scaled to the window or screen.");
+        Slider(kSharpness, L"NIS sharpness", 0, 100, clampIni("sharpness", 50, 0, 100), L"%", L"How much NVIDIA NIS sharpens the picture. Only used with that scaling.");
+        Check(kAniso, L"16x texture filtering", on("anisotropic_filtering", 1), L"Sharper floors and walls seen at an angle; costs very little.");
+        Slider(kBrightness, L"Brightness", -50, 50, clampIni("brightness", 0, -50, 50), L"", L"0 is the game's own.");
+        Slider(kContrast, L"Contrast", 50, 150, clampIni("contrast", 100, 50, 150), L"%", L"100% is the game's own.");
+        Slider(kGamma, L"Gamma", 50, 200, clampIni("gamma", 100, 50, 200), L"%", L"100% is the game's own.");
+        Slider(kSaturation, L"Colour", 0, 200, clampIni("saturation", 100, 0, 200), L"%", L"100% is the game's own. 0% is black and white.");
 
-        // Other
-        Group(L"Other", 350, 186, 330, 160);
-        Check(kShaderCache, L"Shader cache (less stutter after the first time)", 362, 204, ini.Get("shader_cache", 1) != 0, 310);
-        Check(kAsyncShaders, L"Don't wait for new shaders (objects may pop in)", 362, 224, ini.Get("async_shaders", 1) != 0, 310);
-        Check(kShaderPreload, L"Build all cached shaders before starting (slower start)", 362, 244, ini.Get("shader_preload", 0) != 0, 310);
-        Check(kPopups, L"Achievement pop-ups", 362, 264, ini.Get("achievement_popups", 1) != 0, 150);
-        Check(kSaveBackups, L"Back up saves at start", 517, 264, ini.Get("save_backups", 1) != 0, 155);
-        Make(L"BUTTON", L"Saves ▾", BS_PUSHBUTTON | WS_TABSTOP, 362, 288, 100, 26, kSaves);
-        Make(L"BUTTON", L"Add DLC...", BS_PUSHBUTTON | WS_TABSTOP, 468, 288, 98, 26, kAddDlc);
-        Make(L"BUTTON", L"Clean up ▾", BS_PUSHBUTTON | WS_TABSTOP, 572, 288, 95, 26, kClearShaders);
-        Check(kRov, L"ROV render path (compare FPS; restart to change)", 362, 322, ini.Get("rov", 0) != 0, 310);
-
-        // Picture (applied with the game's gamma ramp; 0 / 100% = as the game has it)
-        Group(L"Picture", 10, 354, 670, 64);
-        Label(L"Brightness", 22, 372, 72);
-        Slider(kBrightness, kBrightnessValue, 96, 370, 190, -50, 50, clampIni("brightness", 0, -50, 50), L"");
-        Label(L"Contrast", 22, 396, 72);
-        Slider(kContrast, kContrastValue, 96, 394, 190, 50, 150, clampIni("contrast", 100, 50, 150), L"%");
-        Label(L"Gamma", 362, 372, 56);
-        Slider(kGamma, kGammaValue, 420, 370, 200, 50, 200, clampIni("gamma", 100, 50, 200), L"%");
-        Label(L"Colour", 362, 396, 56);
-        Slider(kSaturation, kSaturationValue, 420, 394, 200, 0, 200, clampIni("saturation", 100, 0, 200), L"%");
-
-        // Cheats (the same as F1 > Cheats)
-        Group(L"Cheats", 10, 426, 670, 98);
-        Check(kCheatStamina, L"Infinite stamina", 22, 446, ini.Get("cheat_infinite_stamina", 0) != 0, 150);
-        Check(kCheatHealth, L"Infinite health", 182, 446, ini.Get("cheat_infinite_health", 0) != 0, 150);
-        Check(kCheatSuperPunch, L"Super punch (4x damage)", 342, 446, ini.Get("cheat_super_punch", 0) != 0, 170);
-        Check(kCheatKo, L"One-hit KO", 22, 470, ini.Get("cheat_one_hit_ko", 0) != 0, 150);
-        Check(kCheatWeak, L"Weak opponent", 182, 470, ini.Get("cheat_weak_opponent", 0) != 0, 150);
-        Check(kCheatNoRecovery, L"Opponent gets no health back", 342, 470, ini.Get("cheat_no_opponent_recovery", 0) != 0, 200);
-        Label(L"Round clock", 22, 498, 80);
+        AddSection(L"Performance", L"Saved when you fight or close", L"Frame rate and shader loading.");
+        int fps = ini.Get("fps", 30), fpsIndex = -1;
+        for (size_t i = 0; i < s_fpsValues.size(); i++)
+            if (s_fpsValues[i] == fps)
+                fpsIndex = int(i);
+        HWND fpsCombo = Combo(kFps, L"Frame rate",
+                              { L"30 (original)", L"40 (handheld)", L"60", L"120", L"144", L"165", L"240", L"360", L"Match monitor" }, 0,
+                              L"The game's own speed is 30 FPS; higher rates keep game time correct.");
+        if (fpsIndex < 0)
         {
-            int speed = ini.Get("cheat_clock_speed", 1), pick = 0;
-            while (pick < 4 && (1 << pick) < speed)
-                pick++;
-            Combo(kClockSpeed, 136, 496, 190, { L"Normal", L"2x faster", L"4x faster", L"8x faster", L"16x faster" }, pick);
+            // A custom rate from fightnight.ini: keep it as its own choice.
+            std::wstring text = std::to_wstring(fps) + L" (custom)";
+            SendMessageW(fpsCombo, CB_ADDSTRING, 0, LPARAM(text.c_str()));
+            s_fpsValues.push_back(fps);
+            fpsIndex = int(s_fpsValues.size()) - 1;
         }
+        SendMessageW(fpsCombo, CB_SETCURSEL, WPARAM(fpsIndex), 0);
+        Check(kVideoMode, L"Videos at 30 FPS", on("video_mode", 1), L"Avoids flicker in the game's videos.");
+        Check(kAsyncShaders, L"Don't wait for shaders", on("async_shaders", 1),
+              L"Less stutter the first time something is drawn; an object may appear a moment late instead.");
+        Check(kShaderCache, L"Shader cache", on("shader_cache", 1), L"Keeps shaders between runs: less stutter after the first time.");
+        Check(kShaderPreload, L"Build shaders first", on("shader_preload", 0), L"Builds all cached shaders before the game starts. Slower to start, smoother to play.");
+        Check(kRov, L"ROV render path", on("rov", 0), L"Emulates the console's video memory without render target copies. Can be faster or slower: compare FPS.");
 
-        // Help
-        Group(L"Help", 10, 532, 670, 76);
-        Make(L"BUTTON", L"Check for updates", BS_PUSHBUTTON | WS_TABSTOP, 22, 552, 150, 26, kCheckUpdates);
-        Make(L"BUTTON", L"Report a bug...", BS_PUSHBUTTON | WS_TABSTOP, 186, 552, 150, 26, kReportBug);
-        Make(L"BUTTON", L"Controller test...", BS_PUSHBUTTON | WS_TABSTOP, 350, 552, 150, 26, kPadTest);
-        Make(L"BUTTON", L"Achievements...", BS_PUSHBUTTON | WS_TABSTOP, 514, 552, 150, 26, kAchievements);
-        Make(L"STATIC", L"", SS_LEFT, 22, 584, 640, 18, kUpdateText);
+        AddSection(L"Controls", L"Saved when you fight or close", L"Controller, mouse and keyboard.");
+        Check(kVibration, L"Vibration", on("vibration", 1), L"Controller rumble.");
+        Check(kMouseAim, L"Mouse aim", on("mouse_aim", 1), L"The mouse is the right stick: punches and menus.");
+        Slider(kSensitivity, L"Mouse sensitivity", 1, 200, clampIni("mouse_sensitivity", 50, 1, 200), L"", L"How far the stick moves when the mouse does.");
+        Check(kInvertY, L"Invert mouse Y", on("mouse_invert_y", 0), L"Moving the mouse up pushes the stick down.");
+        Button(kKeyboard, L"Keyboard and mouse bindings", L"Change", L"Which key or mouse button does what.");
+        Button(kPadTest, L"Controller test", L"Open", L"Shows what the game sees from your controllers.");
 
-        Make(L"STATIC", L"", SS_LEFT | SS_PATHELLIPSIS, 12, 622, 540, 18, kStatus);
-        Make(L"BUTTON", L"Play", BS_DEFPUSHBUTTON | WS_TABSTOP, 570, 616, 110, 32, kPlay);
+        AddSection(L"Cheats", L"Also in the game: F1", L"Health, stamina, gore and the round clock.");
+        Check(kCheatStamina, L"Infinite stamina", on("cheat_infinite_stamina", 0), L"Your fighter's stamina stays full.");
+        Check(kCheatHealth, L"Infinite health", on("cheat_infinite_health", 0), L"Your fighter's health stays full: you can't be knocked out.");
+        Check(kCheatSuperPunch, L"Super punch (4x damage)", on("cheat_super_punch", 0), L"Every punch you land does 4x damage.");
+        Check(kCheatKo, L"One-hit KO", on("cheat_one_hit_ko", 0), L"The opponent goes down to the first punch that lands.");
+        Check(kCheatWeak, L"Weak opponent", on("cheat_weak_opponent", 0), L"The opponent's stamina stays low: slower, weaker punches.");
+        Check(kCheatNoRecovery, L"Opponent gets no health back", on("cheat_no_opponent_recovery", 0), L"The opponent gets no health back, not even between rounds.");
+        Combo(kGore, L"Gore", { L"Normal", L"Bloody (2x)", L"Brutal (4x)", L"Savage (8x)", L"Massacre (16x)" }, s_gore = power("gore", 4),
+              L"Extreme content. How much every punch cuts, and how much blood there is.");
+        Check(kNoStoppage, L"No blood stoppages", on("no_blood_stoppage", 0), L"The referee never stops the fight because of cuts and blood. Knockouts still end it.");
+        Combo(kClockSpeed, L"Round clock", { L"Normal", L"2x faster", L"4x faster", L"8x faster", L"16x faster" }, power("cheat_clock_speed", 4),
+              L"How fast the round clock runs. A 3-minute round takes about 2 minutes normally, 30 seconds at 4x, 15 at 8x, 8 at 16x.");
+
+        AddSection(L"Fighter Lab", L"Also in the game: F1", L"Bodies and stats past the game's limits, for both corners.", true);
+        AddRow(Kind::Lab, 0, L"Fighter", L"Ready-made fighters, then your own. Normal is the fighter as the game has it. Change anything below afterwards.", fnc::ui::kLabFighter);
+        AddRow(Kind::Lab, 0, L"Save", L"Keeps this fighter under a name of your own. There are ten places.", fnc::ui::kLabSave);
+        for (int i = 0; i < wet::fighterlab::kCount; i++)
+        {
+            const auto& info = wet::fighterlab::kInfo[i];
+            AddRow(Kind::Lab, 0, Wide(info.label).c_str(), info.help ? Wide(info.help).c_str() : L"100% is the fighter's own.", i);
+        }
+        fnc::ui::s_labSave = OpenLabSave;
+
+        AddSection(L"Help", L"", L"Updates, bug reports and your achievements.");
+        Button(kCheckUpdates, L"Updates", L"Check", L"Looks for a new release on GitHub.");
+        Button(kReportBug, L"Report a bug", L"Open", L"Gathers the logs and opens the bug report page.");
+        Button(kAchievements, L"Achievements", L"Show", L"What you have unlocked so far.");
+
+        fnc::ui::Make(s_window, Kind::Help, kHelp, L"", 390, 537, 480, 46);
+        fnc::ui::Make(s_window, Kind::Foot, kReset, L"Reset to defaults", 390, 588, 170, 30,
+                      L"Every option back to its default, cheats included. Key bindings, monitor, fullscreen, resolution, anti-aliasing, scaling and Fighter Lab stay.");
+        fnc::ui::Make(s_window, Kind::Foot, kHandheld, L"Handheld preset", 566, 588, 160, 30,
+                      L"For handheld PCs (Ryzen Z1 Extreme and similar): 720p upscaled with AMD FSR, FXAA, 40 FPS, V-Sync on, shaders built before play.");
+        fnc::ui::Make(s_window, Kind::Play, kPlay, L"FIGHT NOW", 962, 536, 262, 76, L"Saves your settings and starts Fight Night Champion.");
+        fnc::ui::Make(s_window, Kind::Prompts, kFooter, L"", 40, 620, 1200, 52);
+        fnc::ui::Make(s_window, Kind::Note, kStatus, L"", 60, 680, 560, 28);
+        fnc::ui::Make(s_window, Kind::Note, kUpdateText, L"", 630, 680, 588, 28, L"", 1);
+        fnc::ui::Show(s_window, 0);
         UpdateStatus();
+    }
+
+    // Turning gore on: the warning first, as in the F1 menu.
+    void GoreChosen()
+    {
+        static bool asking = false;
+        const int now = Selected(kGore);
+        if (asking)
+            return;
+        if (s_gore == 0 && now > 0)
+        {
+            asking = true;
+            const bool yes = MessageBoxW(s_window,
+                                         L"Gore mode shows graphic blood and injuries, far beyond the original game. It isn't suitable for children, "
+                                         L"and some players may find it upsetting.\n\nYou can turn it off again at any time.\n\nTurn on gore?",
+                                         L"Extreme content warning", MB_YESNO | MB_ICONWARNING) == IDYES;
+            asking = false;
+            if (!yes)
+            {
+                SendMessageW(Item(kGore), CB_SETCURSEL, 0, 0);
+                return;
+            }
+        }
+        s_gore = Selected(kGore);
+    }
+
+    // As the F1 menu's (options.cpp, ResetDefaults).
+    void ResetDefaults()
+    {
+        if (MessageBoxW(s_window,
+                        L"Put every option back to its default, cheats included?\n\nKey bindings, monitor, fullscreen, resolution, anti-aliasing, "
+                        L"scaling and Fighter Lab stay as they are.",
+                        L"Fight Night Launcher", MB_YESNO | MB_ICONQUESTION) != IDYES)
+            return;
+        for (auto [id, value] : std::initializer_list<std::pair<int, int>>{
+                 { kLanguage, 0 }, { kPrompts, 0 }, { kShowFps, 0 }, { kSkipIntro, 1 }, { kPopups, 1 }, { kSaveBackups, 1 }, { kVsync, 0 }, { kAniso, 1 },
+                 { kFps, 0 }, { kVideoMode, 1 }, { kAsyncShaders, 1 }, { kShaderCache, 1 }, { kShaderPreload, 0 }, { kRov, 0 }, { kVibration, 1 },
+                 { kMouseAim, 1 }, { kInvertY, 0 }, { kCheatStamina, 0 }, { kCheatHealth, 0 }, { kCheatSuperPunch, 0 }, { kCheatKo, 0 }, { kCheatWeak, 0 },
+                 { kCheatNoRecovery, 0 }, { kGore, 0 }, { kNoStoppage, 0 }, { kClockSpeed, 0 } })
+            SendMessageW(Item(id), CB_SETCURSEL, WPARAM(value), 0);
+        for (auto [id, value] : std::initializer_list<std::pair<int, int>>{
+                 { kSharpness, 50 }, { kBrightness, 0 }, { kContrast, 100 }, { kGamma, 100 }, { kSaturation, 100 }, { kSensitivity, 50 } })
+            SendMessageW(Item(id), TBM_SETPOS, TRUE, value);
+        s_gore = 0;
+        SaveSettings();
+        SetWindowTextW(Item(kUpdateText), L"Every option is back to its default.");
+    }
+
+    // The footer's prompts: what is connected, or the set chosen in General.
+    bool s_padOn = false, s_padPlayStation = false;
+    void UpdatePrompts()
+    {
+        const int chosen = Selected(kPrompts);
+        fnc::ui::s_padKind = chosen == 1 ? 0 : chosen == 2 ? 1 : chosen == 3 || !s_padOn ? 2 : s_padPlayStation ? 1 : 0;
+        InvalidateRect(Item(kFooter), nullptr, FALSE);
+    }
+
+    // The controller (pad.h): what this window does with the buttons.
+    void StartPad()
+    {
+        launcher_pad::Host pad;
+        pad.window = s_window;
+        pad.testText = kPadText;
+        pad.tabEnter = VK_RIGHT;
+        pad.lit = [] { return fnc::ui::s_lit; };
+        pad.tab = [] { return Item(kTabFirst + fnc::ui::s_section); };
+        pad.section = [](int by) {
+            const int count = int(fnc::ui::s_sections.size());
+            fnc::ui::Show(s_window, (fnc::ui::s_section + by + count) % count);
+            SetFocus(Item(kTabFirst + fnc::ui::s_section));
+        };
+        pad.play = [] {
+            if (IsWindowEnabled(Item(kPlay)))
+                PostMessageW(s_window, WM_COMMAND, kPlay, 0);
+        };
+        pad.changed = [](bool connected, bool playstation) {
+            s_padOn = connected, s_padPlayStation = playstation;
+            UpdatePrompts();
+        };
+        launcher_pad::Start(std::move(pad));
     }
 
     LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
         switch (msg)
         {
-        case WM_HSCROLL:
-            if (HWND(lp) == Item(kSharpness)) UpdateValueLabel(kSharpness, kSharpnessValue, L"%");
-            else if (HWND(lp) == Item(kSensitivity)) UpdateValueLabel(kSensitivity, kSensitivityValue, L"");
-            else if (HWND(lp) == Item(kBrightness)) UpdateValueLabel(kBrightness, kBrightnessValue, L"");
-            else if (HWND(lp) == Item(kContrast)) UpdateValueLabel(kContrast, kContrastValue, L"%");
-            else if (HWND(lp) == Item(kGamma)) UpdateValueLabel(kGamma, kGammaValue, L"%");
-            else if (HWND(lp) == Item(kSaturation)) UpdateValueLabel(kSaturation, kSaturationValue, L"%");
-            return 0;
         case WM_COMMAND:
+            if (LOWORD(wp) >= kTabFirst && LOWORD(wp) < kTabFirst + int(fnc::ui::s_sections.size()))
+            {
+                fnc::ui::Show(hwnd, LOWORD(wp) - kTabFirst);
+                return 0;
+            }
             switch (LOWORD(wp))
             {
             case kPlay: Play(); return 0;
+            case kPrompts: UpdatePrompts(); return 0;
+            case kGore: PostMessageW(hwnd, kGoreAsk, 0, 0); return 0;   // once the click is over
+            case kReset: ResetDefaults(); UpdatePrompts(); return 0;
             case kHandheld:
                 // Handheld PCs (Ryzen Z1 Extreme class): 720p + FSR, FXAA, 40 FPS, shaders built first.
                 SendMessageW(Item(kResolution), CB_SETCURSEL, 0, 0);
@@ -1688,31 +1711,55 @@ namespace
             case kReportBug: ReportBug(); return 0;
             case kPadTest: OpenPadTest(); return 0;
             case kAchievements: OpenAchievements(); return 0;
-            case kAddDlc: AddDlc(); return 0;
-            case IDCANCEL: DestroyWindow(hwnd); return 0;
+            case kAddDlc: AddDlc(); UpdateStatus(); return 0;
+            case IDCANCEL: SendMessageW(hwnd, WM_CLOSE, 0, 0); return 0;
             }
             break;
-        case WM_CTLCOLORSTATIC:
-        case WM_CTLCOLOREDIT:
-        case WM_CTLCOLORLISTBOX:
-            return Colours(msg, wp, lp);
-        case WM_DRAWITEM:
+        case WM_ACTIVATE:
         {
-            const auto& d = *reinterpret_cast<const DRAWITEMSTRUCT*>(lp);
-            bool primary = d.CtlID == kPlay || d.CtlID == kKeysOk;
-            fnlook::DrawButton(d, primary, false, s_font, s_boldFont);
-            return TRUE;
+            // Back from another window: to the row it was on.
+            static HWND last = nullptr;
+            if (LOWORD(wp) == WA_INACTIVE)
+            {
+                if (HWND now = GetFocus(); now && IsChild(hwnd, now))
+                    last = now;
+            }
+            else if (last && IsWindowVisible(last))
+            {
+                SetFocus(last);
+                return 0;
+            }
+            break;
         }
-        case WM_PAINT:
-            PaintBanner(hwnd);
+        case WM_MOUSEWHEEL:
+            fnc::ui::Scroll(hwnd, GET_WHEEL_DELTA_WPARAM(wp) > 0 ? -2 : 2);
             return 0;
+        case WM_MEASUREITEM:
+        case WM_DRAWITEM:
+            if (fnc::ui::MenuMessage(msg, lp))
+                return TRUE;
+            break;
+        case WM_ERASEBKGND: return 1;
+        case WM_PAINT:
+        {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            if (fnc::ui::s_wall)
+                BitBlt(dc, 0, 0, fnc::ui::s_wall->w, fnc::ui::s_wall->h, fnc::ui::s_wall->dc, 0, 0, SRCCOPY);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case kGoreAsk: GoreChosen(); return 0;
         case kUpdateResult:
         {
             std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring*>(lp));
             SetWindowTextW(Item(kUpdateText), text->c_str());
             EnableWindow(Item(kCheckUpdates), TRUE);
             if (s_updateAvailable)
-                SetWindowTextW(Item(kCheckUpdates), L"Update now");
+            {
+                fnc::ui::Data(Item(kCheckUpdates))->button = L"Update now";
+                InvalidateRect(Item(kCheckUpdates), nullptr, FALSE);
+            }
             return 0;
         }
         case WM_CLOSE:
@@ -1738,7 +1785,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     s_dir = fs::path(self).parent_path();
     s_iniPath = s_dir / "fightnight.ini";
     s_gameDir = FindGame();
-    s_hddDir = s_gameDir.empty() ? s_dir / "game" / "hdd" : s_gameDir.parent_path() / "hdd";
+    // The folder the game built with this launcher keeps its saves and DLC in (main.cpp).
+#if WET_FNC_TU2
+    const char* hdd = "hdd_tu2";
+#else
+    const char* hdd = "hdd";
+#endif
+    s_hddDir = s_gameDir.empty() ? s_dir / "game" / hdd : s_gameDir.parent_path() / hdd;
     // First start (no fightnight.ini yet): resolution and anti-aliasing to suit the
     // graphics card, rather than the same for every PC.
     std::wstring firstStartNote;
@@ -1754,6 +1807,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
                              L"); change them here any time.";
     }
     s_ini.Load(s_iniPath);
+    fnc::ui::s_lab.Load(s_dir / "fighterlab.ini");
 
     HDC screen = GetDC(nullptr);
     s_scale = GetDeviceCaps(screen, LOGPIXELSY) / 96.0;
@@ -1761,7 +1815,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     NONCLIENTMETRICSW ncm{ sizeof(ncm) };
     SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
     s_font = CreateFontIndirectW(&ncm.lfMessageFont);
-    s_headingFont = fnlook::HeadingFont(S(15));
     s_boldFont = fnlook::HeadingFont(S(16));
 
     WNDCLASSEXW wc{ sizeof(wc) };
@@ -1782,43 +1835,69 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     RegisterClassExW(&tc);
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    LoadBanner();
+    fnc::ui::Register(instance);
+    LoadPictures();
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
     {
-        // Leave the banner out on screens too short for the whole window
-        // (1366x768, or 1080p laptops at 125% and up).
-        RECT work{};
+        // 1280 x 720 at 100%, with Windows' scaling; smaller where that doesn't fit.
+        RECT work{}, frame{ 0, 0, 0, 0 };
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        if (s_banner && S(kWindowHeight + kBannerHeight + 40) > work.bottom - work.top)
-        {
-            DeleteObject(s_banner);
-            s_banner = nullptr;
-            s_bannerHeight = 0;
-        }
+        AdjustWindowRect(&frame, style, FALSE);
+        int w = (work.right - work.left) - (frame.right - frame.left), h = (work.bottom - work.top) - (frame.bottom - frame.top);
+        double scale = s_scale;
+        wchar_t test[64] = {};   // LAUNCHER_TEST_SCREEN=1280x672@150: as if this were the screen
+        int tw = 0, th = 0, percent = 0;
+        if (GetEnvironmentVariableW(L"LAUNCHER_TEST_SCREEN", test, 64) && std::swscanf(test, L"%dx%d@%d", &tw, &th, &percent) == 3 && percent > 0)
+            w = tw, h = th, scale = percent / 100.0;
+        fnc::ui::s_k = float(std::min({ scale, h / 720.0, w / 1280.0 }));
     }
-    RECT rc{ 0, 0, S(690), S(kWindowHeight + s_bannerHeight) };
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    fnc::ui::PaintPage();
+    RECT rc{ 0, 0, fnc::ui::K(1280), fnc::ui::K(720) };
     AdjustWindowRect(&rc, style, FALSE);
     int w = rc.right - rc.left, h = rc.bottom - rc.top;
-    std::wstring title = L"Fight Night Recomp " + std::wstring(WET_VERSION, WET_VERSION + std::strlen(WET_VERSION));
-    s_window = CreateWindowExW(0, wc.lpszClassName, title.c_str(), style,
-                               (GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2, w, h,
-                               nullptr, nullptr, instance, nullptr);
-    s_parent = s_window;
+    std::wstring title = L"Fight Night Champion Recompiled " + std::wstring(WET_VERSION, WET_VERSION + std::strlen(WET_VERSION));
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    s_window = CreateWindowExW(0, wc.lpszClassName, title.c_str(), style, std::max<int>(work.left, (work.left + work.right - w) / 2),
+                               std::max<int>(work.top, (work.top + work.bottom - h) / 2), w, h, nullptr, nullptr, instance, nullptr);
     fnlook::DarkTitleBar(s_window);
     BuildControls();
+    UpdatePrompts();
     if (!firstStartNote.empty())
         SetWindowTextW(Item(kUpdateText), firstStartNote.c_str());
     ShowWindow(s_window, show);
     SetFocus(Item(kPlay));
 
+    // --snapshot <file.png> [section] [row] [pad]: a picture of the window, then exit (to check the look).
+    int argc = 0;
+    if (wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc))
+    {
+        for (int i = 1; i + 1 < argc; i++)
+            if (!wcscmp(argv[i], L"--snapshot"))
+            {
+                auto arg = [&](int n, int def) { return i + n < argc ? _wtoi(argv[i + n]) : def; };
+                fnc::ui::Show(s_window, arg(2, 0));
+                fnc::ui::s_padKind = arg(4, 2);
+                if (const int row = arg(3, -1); row >= 0)
+                    fnc::ui::FocusRow(s_window, row);
+                else if (row == -2)
+                    SetFocus(Item(kTabFirst + fnc::ui::s_section));
+                return fnc::ui::Snapshot(s_window, argv[i + 1]) ? 0 : 1;
+            }
+        LocalFree(argv);
+    }
+
+    StartPad();
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0))
     {
-        if (!(s_keysWindow && IsDialogMessageW(s_keysWindow, &msg)) && !IsDialogMessageW(s_window, &msg))
+        if (!(s_keysWindow && IsDialogMessageW(s_keysWindow, &msg)) && !(s_toolWindow && IsDialogMessageW(s_toolWindow, &msg)) &&
+            !IsDialogMessageW(s_window, &msg))
         {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     }
+    launcher_pad::Stop();
     return 0;
 }

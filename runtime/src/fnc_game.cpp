@@ -1,5 +1,6 @@
 // Fight Night Champion: game-specific hooks.
 #include "game.h"
+#include "fnc_fighterlab.h"
 #include "kernel/kernel.h"
 #include "log.h"
 #include "options.h"
@@ -92,7 +93,7 @@ PPC_FUNC(sub_826BED10)
 // those still alive (the vtable is checked first).
 namespace
 {
-    constexpr uint32_t kFighterVtable = 0x820331D0;
+    constexpr uint32_t kFighterVtable = FNC_ADDR(0x820331D0, 0x82034A68);
     std::atomic<uint32_t> s_fighters[8]{};
     std::atomic<uint32_t> s_fighterNext{0};
 
@@ -119,7 +120,7 @@ PPC_FUNC(sub_823C5A48)
 // cheat multiplies both speeds by 2-16, and puts them back when turned off.
 namespace
 {
-    constexpr uint32_t kClockVtable = 0x8202BF60;
+    constexpr uint32_t kClockVtable = FNC_ADDR(0x8202BF60, 0x8202D5EC);
     struct ClockSlot { std::atomic<uint32_t> obj{ 0 }; float speed = 0, speedBase = 0; bool fast = false; };
     ClockSlot s_clocks[8];
     std::atomic<uint32_t> s_clockNext{ 0 };
@@ -203,6 +204,13 @@ static void CheatTick()
                health = options::CheatOn(Cheat::InfiniteHealth), super = options::CheatOn(Cheat::SuperPunch),
                weak = options::CheatOn(Cheat::WeakOpponent), noRecovery = options::CheatOn(Cheat::NoOpponentRecovery);
     ClockTick(g_mem.base, options::CheatClockSpeed());
+    for (auto& slot : s_fighters)   // Fighter Lab's stats, before the cheats
+    {
+        uint8_t* base = g_mem.base;
+        uint32_t obj = slot.load();
+        if (obj && PPC_LOAD_U32(obj) == kFighterVtable)
+            fighterlab::StatsTick(base, obj, PPC_LOAD_U32(obj + 0x0C));
+    }
     if (!stamina && !ko && !health && !super && !weak && !noRecovery)
     {
         for (auto& seen : s_seen)

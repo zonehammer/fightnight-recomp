@@ -852,6 +852,8 @@ static void NotePerformance()
 {
 #if GAME_FNC
     wet::fnc::FrameTick();
+    if (static uint32_t s_frames = 0; renderer::Enabled() && s_frames++ % 15 == 0)
+        renderer::WatchGameTextures();
 #endif
     using clock = std::chrono::steady_clock;
     static clock::time_point start, last;
@@ -961,7 +963,7 @@ static void UpdatePauseQuit(PPCContext& ctx)
     {
         // Movies pause the game too: no quit hint while one plays. The 14
         // pause reasons (bytes at +23) are logged as they change.
-        uint32_t pm = Ld32(0x82FCA584);
+        uint32_t pm = Ld32(FNC_ADDR(0x82FCA584, 0x82FE1D44));
         // Pause reason 5 is the pause menu (12: a movie).
         paused = pm && Ld8(pm + 22) != 0 && Ld8(pm + 23 + 5) != 0 && !MoviePlaying();
         if (pm)

@@ -1,4 +1,4 @@
-// Fight Night Setup: one window that turns a Conan disc image into a playable build.
+// Fight Night Setup: one window that turns a Fight Night Champion disc image into a playable build.
 //
 // Pick the ISO (or an already extracted disc folder) and a folder, press
 // Install. Setup then
@@ -8,10 +8,13 @@
 //   2. clones (or updates) github.com/zonehammer/fightnight-recomp into <folder>\fightnight-recomp
 //      and checks out the latest release,
 //   3. runs tools\build.py --iso <ISO or folder> there (extract or copy, recompile, build),
+//      with the player's own Title Update #2 built in if they have it (extras.h; into
+//      build-tu2 rather than build), and unpacks their DLC,
 //   4. adds a desktop shortcut to the launcher, and if asked, deletes what only
 //      the build needed (launcher/maintenance.h) and the disc image.
 // Running it again updates and rebuilds (the disc is only needed the first time).
-// The launcher's Update button runs it as: FightNightSetup.exe --update <folder>.
+// The launcher's Update button runs it as: FightNightSetup.exe --update <folder>
+// (with --extra <file> for a Title Update picked there).
 //
 // Setup itself contains nothing from the game, so it can be shared; the build
 // it makes can't (it contains code translated from the player's disc).
@@ -40,6 +43,7 @@
 #include <thread>
 #include <vector>
 
+#include "extras.h"
 #include "look.h"
 #include "maintenance.h"
 
@@ -54,7 +58,7 @@ namespace
     {
         kIso = 100, kIsoBrowse, kDir, kDirBrowse, kInstall, kStatus, kProgress, kLog, kShortcut, kPlay,
         kFromIso, kFromFolder, kCleanup, kDeleteIso, kDetails, kSourceGroup, kSourceNote, kFree, kWhereHeading,
-        kOptionsHeading, kIntro
+        kOptionsHeading, kIntro, kExtrasHeading, kExtras, kExtrasAdd, kExtrasClear, kExtrasNote
     };
 
     HWND s_window;
@@ -67,6 +71,7 @@ namespace
     std::mutex s_logLock;
     std::ofstream s_logFile;
     fs::path s_installed;               // the launcher, once built
+    std::vector<wet::extras::File> s_extras;   // the player's Title Update and DLC files
 
     constexpr UINT WM_APP_LOG = WM_APP + 1, WM_APP_STATUS = WM_APP + 2, WM_APP_PROGRESS = WM_APP + 3,
                    WM_APP_DONE = WM_APP + 4;
@@ -428,7 +433,53 @@ namespace
         fs::path source;        // ISO or extracted folder (only the first time)
         fs::path root;
         bool shortcut = true, cleanup = false, deleteIso = false;
+        std::vector<wet::extras::File> extras;
     };
+
+    // The player's Title Update, if they gave one (or did before), made ready for the
+    // build. False: build the disc's version.
+    bool PrepareTitleUpdate(const fs::path& repo, const std::vector<wet::extras::File>& extras)
+    {
+        std::error_code ec;
+        const fs::path xexp = repo / L"game" / L"title_update" / L"default.xexp";
+        if (!fs::exists(repo / L"tools" / L"title_update.py", ec))
+            return false;   // a release from before it could be used
+        for (const auto& f : extras)
+        {
+            if (f.kind != wet::extras::Kind::TitleUpdate)
+                continue;
+            Status(L"Checking the Title Update");
+            std::string said;
+            if (Run(L"python -u tools\\title_update.py " + Quote(f.path) + L" " + Quote(xexp), repo,
+                    [&](const std::string& line) { if (!line.empty()) said = line; }) == 0)
+                break;
+            if (fs::exists(xexp, ec))
+            {
+                Log(L"Keeping the Title Update that was set up before.");
+                break;
+            }
+            if (MessageBoxW(s_window,
+                            (L"That Title Update can't be used:\n\n" + Widen(said) +
+                             L"\n\nInstall the disc's version of the game instead? It has no Bare Knuckle mode. You can "
+                             L"add the right Title Update later with the launcher.").c_str(),
+                            kTitle, MB_YESNO | MB_ICONWARNING) != IDYES)
+                Fail(L"The Title Update can't be used.");
+            break;
+        }
+        return fs::exists(xexp, ec);
+    }
+
+    // The settings of the disc version's launcher, for a player who adds the Title
+    // Update later: its build is in a folder of its own.
+    void CarrySettings(const fs::path& from, const fs::path& to)
+    {
+        std::error_code ec;
+        if (fs::exists(to / L"fightnight.ini", ec))
+            return;
+        for (const wchar_t* name : { L"fightnight.ini", L"fighterlab.ini" })
+            if (fs::exists(from / name, ec))
+                fs::copy_file(from / name, to / name, fs::copy_options::skip_existing, ec);
+    }
 
     void Install(Choices c)
     {
@@ -512,10 +563,13 @@ namespace
                      Run(L"git -C " + Quote(repo) + L" pull --ff-only", root) != 0)
                 Log(L"(couldn't update - building the code as it is)");
 
-            // 3. Build
+            // 3. Build, with the Title Update if there is one
+            const bool updated = PrepareTitleUpdate(repo, c.extras);
+            Log(updated ? L"Building the game with Title Update #2." : L"Building the disc's version of the game (no Title Update).");
             Status(L"Building (the first build takes 10-30 minutes)");
             std::wstring cmd = L"python -u tools\\build.py";
             if (!haveGame) cmd += L" --iso " + Quote(iso);
+            if (updated) cmd += L" --title-update";
             std::regex ninja("^\\[([0-9]+)/([0-9]+)\\]");
             std::regex percent("^\\s*([0-9]+)%");
             DWORD code = Run(cmd, repo, [&](const std::string& line) {
@@ -535,11 +589,24 @@ namespace
                      L"launcher, or a GitHub issue with setup.log attached, gets it looked at.");
 
             // 4. Done
-            s_installed = repo / L"build" / L"runtime" / L"FightNightLauncher.exe";
+            const fs::path runtime = repo / (updated ? L"build-tu2" : L"build") / L"runtime";
+            s_installed = runtime / L"FightNightLauncher.exe";
             if (!fs::exists(s_installed, ec)) Fail(L"The build finished but FightNightLauncher.exe isn't there.");
+            if (updated) CarrySettings(repo / L"build" / L"runtime", runtime);
+            std::wstring dlc;
+            for (auto& f : c.extras)
+            {
+                if (f.kind != wet::extras::Kind::Dlc)
+                    continue;
+                Status(L"Adding DLC: " + f.name);
+                const bool added = wet::extras::AddDlc(f, repo / L"game" / (updated ? L"hdd_tu2" : L"hdd"));
+                Log(added ? L"DLC added: " + f.name : L"DLC not added: " + f.name + L": " + f.why);
+                dlc += added ? L"\n\nDLC added: " + f.name + L"." : L"\n\nDLC not added: " + f.name + L" (" + f.why + L").";
+            }
             if (c.shortcut) MakeShortcut(s_installed);
             message = L"Done. Start the game with the launcher" +
-                      std::wstring(c.shortcut ? L" (\"Fight Night Champion Recompiled\" on the desktop)." : L".");
+                      std::wstring(c.shortcut ? L" (\"Fight Night Champion Recompiled\" on the desktop)." : L".") +
+                      (updated ? L"\n\nTitle Update #2 is built in." : L"") + dlc;
 
             // 5. Clean up, if asked.
             if (c.cleanup)
@@ -669,6 +736,61 @@ namespace
             SendMessageW(Item(kDeleteIso), BM_SETCHECK, BST_UNCHECKED, 0);
     }
 
+    // The Title Update and DLC box: what was added, or what it's for.
+    void UpdateExtras()
+    {
+        std::wstring list;
+        for (const auto& f : s_extras)
+            list += (list.empty() ? L"" : L", ") + f.name;
+        SetWindowTextW(Item(kExtras), list.empty() ? L"None" : list.c_str());
+        std::error_code ec;
+        const bool have = fs::exists(fs::path(Text(kDir)) / L"fightnight-recomp" / L"game" / L"title_update" / L"default.xexp", ec);
+        SetWindowTextW(Item(kExtrasNote), have
+                           ? L"Title Update #2 is already in this install. You can add DLC package files here."
+                           : L"Your own package files. Title Update #2 adds Bare Knuckle mode (with its DLC). You can add them later too.");
+        EnableWindow(Item(kExtrasClear), !s_busy && !s_extras.empty());
+    }
+
+    void AddExtra(const fs::path& path, std::wstring& problems)
+    {
+        wet::extras::File f = wet::extras::Identify(path);
+        if (f.kind == wet::extras::Kind::Unusable)
+        {
+            problems += L"  \u2022 " + f.name + L": " + f.why + L"\n";
+            return;
+        }
+        // One title update; a file only once.
+        std::erase_if(s_extras, [&](const wet::extras::File& old) {
+            return old.path == f.path || (f.kind == wet::extras::Kind::TitleUpdate && old.kind == f.kind);
+        });
+        s_extras.push_back(f);
+    }
+
+    void BrowseExtras()
+    {
+        std::vector<wchar_t> buffer(32768, L'\0');
+        OPENFILENAMEW ofn{ sizeof(ofn) };
+        ofn.hwndOwner = s_window;
+        ofn.lpstrFilter = L"Title Update and DLC packages (all files)\0*.*\0";
+        ofn.lpstrFile = buffer.data();
+        ofn.nMaxFile = DWORD(buffer.size());
+        ofn.lpstrTitle = L"Your Fight Night Champion Title Update and DLC package files";
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_ALLOWMULTISELECT | OFN_EXPLORER | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&ofn))
+            return;
+        // One file: its full path. Several: the folder, then each name.
+        std::wstring problems;
+        fs::path first = buffer.data();
+        const wchar_t* p = buffer.data() + wcslen(buffer.data()) + 1;
+        if (!*p)
+            AddExtra(first, problems);
+        for (; *p; p += wcslen(p) + 1)
+            AddExtra(first / p, problems);
+        UpdateExtras();
+        if (!problems.empty())
+            MessageBoxW(s_window, (L"Not added:\n" + problems).c_str(), kTitle, MB_ICONWARNING);
+    }
+
     // Free space on the install folder's drive.
     void UpdateFreeSpace()
     {
@@ -687,16 +809,17 @@ namespace
     void SetBusy(bool busy)
     {
         s_busy = busy;
-        for (int id : { kIso, kIsoBrowse, kDir, kDirBrowse, kShortcut, kFromIso, kFromFolder, kCleanup })
+        for (int id : { kIso, kIsoBrowse, kDir, kDirBrowse, kShortcut, kFromIso, kFromFolder, kCleanup, kExtrasAdd })
             EnableWindow(Item(id), !busy);
         EnableWindow(Item(kDeleteIso), !busy && !FromFolder());
         SetWindowTextW(Item(kInstall), busy ? L"Cancel" : L"Install");
+        UpdateExtras();
     }
 
     // The window, with or without the detailed log.
     void Layout()
     {
-        RECT r{ 0, 0, 640, s_showLog ? 716 : 478 };
+        RECT r{ 0, 0, 640, s_showLog ? 728 : 560 };
         AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
         SetWindowPos(s_window, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
         ShowWindow(Item(kLog), s_showLog ? SW_SHOW : SW_HIDE);
@@ -739,6 +862,7 @@ namespace
         Choices c;
         c.source = Text(kIso);
         c.root = Text(kDir);
+        c.extras = s_extras;
         const fs::path& dir = c.root;
         if (dir.empty())
         {
@@ -879,12 +1003,14 @@ namespace
             switch (LOWORD(wp))
             {
             case kIsoBrowse: BrowseSource(); return 0;
-            case kDirBrowse: BrowseDir(); UpdateFreeSpace(); return 0;
+            case kDirBrowse: BrowseDir(); UpdateFreeSpace(); UpdateExtras(); return 0;
+            case kExtrasAdd: BrowseExtras(); return 0;
+            case kExtrasClear: s_extras.clear(); UpdateExtras(); return 0;
             case kFromIso:
             case kFromFolder: SetWindowTextW(Item(kIso), L""); UpdateSourceChoice(); return 0;
             case kDetails: s_showLog = !s_showLog; Layout(); return 0;
             case kDir:
-                if (HIWORD(wp) == EN_KILLFOCUS) UpdateFreeSpace();
+                if (HIWORD(wp) == EN_KILLFOCUS) UpdateFreeSpace(), UpdateExtras();
                 return 0;
             case kInstall: StartOrCancel(); return 0;
             case kPlay: Play(); return 0;
@@ -930,7 +1056,7 @@ namespace
         {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(hwnd, &ps);
-            look::Paint(hwnd, dc, { kSourceGroup, kWhereHeading, kOptionsHeading });
+            look::Paint(hwnd, dc, { kSourceGroup, kExtrasHeading, kWhereHeading, kOptionsHeading });
             EndPaint(hwnd, &ps);
             return 0;
         }
@@ -939,12 +1065,12 @@ namespace
         {
             HDC dc = HDC(wp);
             HWND c = HWND(lp);
-            bool field = msg == WM_CTLCOLOREDIT || c == Item(kLog) || c == Item(kIso) || c == Item(kDir);
+            bool field = msg == WM_CTLCOLOREDIT || c == Item(kLog) || c == Item(kIso) || c == Item(kDir) || c == Item(kExtras);
             int id = GetDlgCtrlID(c);
             COLORREF text = look::kText;
-            if (id == kSourceNote || id == kFree || id == kIntro)
+            if (id == kSourceNote || id == kFree || id == kIntro || id == kExtrasNote || (id == kExtras && s_extras.empty()))
                 text = look::kDim;
-            else if (id == kSourceGroup || id == kWhereHeading || id == kOptionsHeading)
+            else if (id == kSourceGroup || id == kExtrasHeading || id == kWhereHeading || id == kOptionsHeading)
                 text = look::kGold;
             else if (id == kLog)
                 text = RGB(190, 192, 198);
@@ -1019,8 +1145,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     fs::path updateRoot;
     for (int i = 1; i + 1 < argc; i++)
+    {
+        std::wstring ignored;
         if (std::wstring(argv[i]) == L"--update")
             updateRoot = argv[i + 1];
+        else if (std::wstring(argv[i]) == L"--extra")
+            AddExtra(argv[i + 1], ignored);   // the launcher checked it
+    }
     LocalFree(argv);
     s_updateMode = !updateRoot.empty();
 
@@ -1041,33 +1172,40 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     Make(L"BUTTON", L"Browse...", BS_OWNERDRAW | WS_TABSTOP, 524, 177, 88, 25, kIsoBrowse);
     Make(L"STATIC", L"", 0, 28, 206, 588, 18, kSourceNote);
 
-    // 2. Where
-    Make(L"STATIC", L"INSTALL FOLDER", 0, 16, 238, 600, 20, kWhereHeading);
-    Make(L"EDIT", (s_updateMode ? updateRoot : DefaultFolder()).c_str(), WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 28,
-         260, 488, 23, kDir);
-    Make(L"BUTTON", L"Browse...", BS_OWNERDRAW | WS_TABSTOP, 524, 259, 88, 25, kDirBrowse);
-    Make(L"STATIC", L"", 0, 28, 288, 588, 18, kFree);
+    // 2. The Title Update and DLC
+    Make(L"STATIC", L"TITLE UPDATE AND DLC (OPTIONAL)", 0, 16, 238, 600, 20, kExtrasHeading);
+    Make(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL | ES_READONLY, 28, 260, 392, 23, kExtras);
+    Make(L"BUTTON", L"Add...", BS_OWNERDRAW | WS_TABSTOP, 428, 259, 88, 25, kExtrasAdd);
+    Make(L"BUTTON", L"Clear", BS_OWNERDRAW | WS_TABSTOP, 524, 259, 88, 25, kExtrasClear);
+    Make(L"STATIC", L"", 0, 28, 288, 588, 18, kExtrasNote);
 
-    // 3. Options
-    Make(L"STATIC", L"WHEN IT'S DONE", 0, 16, 320, 600, 20, kOptionsHeading);
-    HWND sc = Make(L"BUTTON", L"Add a desktop shortcut to the launcher", BS_AUTOCHECKBOX | WS_TABSTOP, 28, 340, 580, 20, kShortcut);
+    // 3. Where
+    Make(L"STATIC", L"INSTALL FOLDER", 0, 16, 320, 600, 20, kWhereHeading);
+    Make(L"EDIT", (s_updateMode ? updateRoot : DefaultFolder()).c_str(), WS_BORDER | ES_AUTOHSCROLL | WS_TABSTOP, 28,
+         342, 488, 23, kDir);
+    Make(L"BUTTON", L"Browse...", BS_OWNERDRAW | WS_TABSTOP, 524, 341, 88, 25, kDirBrowse);
+    Make(L"STATIC", L"", 0, 28, 370, 588, 18, kFree);
+
+    // 4. Options
+    Make(L"STATIC", L"WHEN IT'S DONE", 0, 16, 402, 600, 20, kOptionsHeading);
+    HWND sc = Make(L"BUTTON", L"Add a desktop shortcut to the launcher", BS_AUTOCHECKBOX | WS_TABSTOP, 28, 422, 580, 20, kShortcut);
     SendMessageW(sc, BM_SETCHECK, BST_CHECKED, 0);
     Make(L"BUTTON",
          L"Free up space: delete the build tools and leftovers (2-4 GB; the next update gets them again and takes longer)",
-         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 360, 590, 20, kCleanup);
+         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 442, 590, 20, kCleanup);
     Make(L"BUTTON", L"Delete the disc image once it's extracted (the game doesn't need it)",
-         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 380, 580, 20, kDeleteIso);
+         BS_AUTOCHECKBOX | WS_TABSTOP, 28, 462, 580, 20, kDeleteIso);
 
     // Progress and buttons
-    Make(L"STATIC", L"Ready.", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 12, 420, 410, 20, kStatus);
-    Make(L"BUTTON", L"Play", BS_OWNERDRAW | WS_TABSTOP, 434, 415, 90, 28, kPlay);
+    Make(L"STATIC", L"Ready.", SS_LEFTNOWORDWRAP | SS_ENDELLIPSIS, 12, 502, 410, 20, kStatus);
+    Make(L"BUTTON", L"Play", BS_OWNERDRAW | WS_TABSTOP, 434, 497, 90, 28, kPlay);
     ShowWindow(Item(kPlay), SW_HIDE);
-    Make(L"BUTTON", L"Install", BS_OWNERDRAW | WS_TABSTOP, 530, 415, 98, 28, kInstall);
-    Make(PROGRESS_CLASSW, L"", 0, 12, 450, 504, 16, kProgress);
-    Make(L"BUTTON", L"Show details", BS_OWNERDRAW | WS_TABSTOP, 524, 446, 104, 24, kDetails);
-    Make(L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 12, 478, 616, 228, kLog);
+    Make(L"BUTTON", L"Install", BS_OWNERDRAW | WS_TABSTOP, 530, 497, 98, 28, kInstall);
+    Make(PROGRESS_CLASSW, L"", 0, 12, 532, 504, 16, kProgress);
+    Make(L"BUTTON", L"Show details", BS_OWNERDRAW | WS_TABSTOP, 524, 528, 104, 24, kDetails);
+    Make(L"EDIT", L"", WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 12, 560, 616, 158, kLog);
     SendMessageW(Item(kLog), EM_SETLIMITTEXT, 0, 0);
-    for (int id : { kSourceGroup, kWhereHeading, kOptionsHeading })
+    for (int id : { kSourceGroup, kExtrasHeading, kWhereHeading, kOptionsHeading })
     {
         // Just as wide as the text: look::Paint draws a line on from there.
         HWND h = Item(id);
@@ -1089,6 +1227,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
     look::DarkTitleBar(s_window);
     UpdateSourceChoice();
     UpdateFreeSpace();
+    UpdateExtras();
     Layout();
     RECT wr;
     GetWindowRect(s_window, &wr);

@@ -19,7 +19,9 @@
 #include <string>
 #include <utility>
 
-#if GAME_FNC
+#if GAME_FNC && GAME_FNC_TU2
+namespace wet::fnc { void CamTraceTick() {} }   // the disc version's addresses only
+#elif GAME_FNC
 namespace
 {
     constexpr int kCount = 138;

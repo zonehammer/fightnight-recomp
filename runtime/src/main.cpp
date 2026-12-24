@@ -12,6 +12,7 @@
 #include "kernel/init.h"
 #include "kernel/kernel.h"
 #include "kernel/threads.h"
+#include "game.h"
 #include "log.h"
 #include "profiler.h"
 #include "options.h"
@@ -28,6 +29,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <fstream>
 #include <vector>
 #include <algorithm>
 #include <ctime>
@@ -176,14 +178,54 @@ int main(int argc, char** argv)
     }
     gameDir = fs::absolute(gameDir);
     if (hddDir.empty())
-        hddDir = gameDir.parent_path() / "hdd";
+        hddDir = gameDir.parent_path() / (GAME_FNC_TU2 ? "hdd_tu2" : "hdd");
     hddDir = fs::absolute(hddDir);
+    fs::path xexPath = gameDir / "default.xex";
+#if GAME_FNC_TU2
+    // The Title Update build runs the updated executable, and keeps its saves in
+    // game/hdd_tu2 so the disc version's can't be changed by it. The first start
+    // copies the saves and the DLC over (each kind of content that isn't there yet:
+    // Setup may have put DLC there already).
+    xexPath = gameDir.parent_path() / "title_update" / "default_tu2.xex";
+    {
+        std::error_code ec;
+        const fs::path from = gameDir.parent_path() / "hdd" / "content", to = hddDir / "content";
+        const fs::path done = hddDir / "copied-from-disc-version.txt";
+        std::vector<fs::path> kinds;   // <title>/<content type>, or for DLC <title>/00000002/<package>
+        if (fs::exists(from, ec) && !fs::exists(done, ec))
+            for (auto& title : fs::directory_iterator(from, ec))
+                if (title.is_directory(ec))
+                    for (auto& kind : fs::directory_iterator(title.path(), ec))
+                    {
+                        const fs::path name = title.path().filename() / kind.path().filename();
+                        if (!fs::exists(to / name, ec))
+                            kinds.push_back(name);
+                        else if (kind.path().filename() == "00000002")
+                            for (auto& package : fs::directory_iterator(kind.path(), ec))
+                                if (!fs::exists(to / name / package.path().filename(), ec))
+                                    kinds.push_back(name / package.path().filename());
+                    }
+        for (auto& kind : kinds)
+        {
+            fs::create_directories((to / kind).parent_path(), ec);
+            fs::copy(from / kind, to / kind, fs::copy_options::recursive, ec);
+            Log("Title Update build: %s copied from %s to %s%s", kind.string().c_str(), from.string().c_str(),
+                to.string().c_str(), ec ? (" - FAILED: " + ec.message()).c_str() : "");
+        }
+        if (fs::exists(from, ec) && !fs::exists(done, ec))
+        {
+            fs::create_directories(hddDir, ec);
+            std::ofstream(done) << "The disc version's saves and DLC (game/hdd) were copied here once.\n";
+        }
+        Log("Title Update build: Title Update #2, saves in %s", hddDir.string().c_str());
+    }
+#endif
 
     if (!g_mem.Init())
         return 1;
     os::InstallCrashHandler(g_mem.base, kGuestSize);
 
-    if (!LoadTitleModule(gameDir / "default.xex"))
+    if (!LoadTitleModule(xexPath))
         return 1;
 
     InitThreading(g_module.tlsSlotCount, g_module.tlsRawAddr, g_module.tlsDataSize, g_module.tlsRawSize);
