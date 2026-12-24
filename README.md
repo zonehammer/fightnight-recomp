@@ -1,25 +1,87 @@
-<p align="center"><img src="docs/banner.jpg" alt="Fight Night Champion Recompiled - native PC port" width="100%"></p>
+<p align="center"><img src="docs/banner.jpg" alt="Fight Night Champion Recompiled, native PC port" width="100%"></p>
 
-# Fight Night Champion Recompiled
+<h1 align="center">Fight Night Champion Recompiled</h1>
 
-A work-in-progress native Windows port of **Fight Night Champion** (Xbox 360, 2011) made by **static
-recompilation**: the game's PowerPC code is translated to C++ and compiled for x64, then
-run on a small runtime that plays the part of the console. Graphics and audio use
-[Xenia](https://github.com/xenia-project/xenia)'s GPU and audio emulation; the
-recompiler is [XenonRecomp](https://github.com/hedge-dev/XenonRecomp).
+<p align="center">A native Windows port of <b>Fight Night Champion</b> (Xbox 360, 2011), built from your own disc.</p>
 
-It is built on the runtime, launcher and tools of
-[WET Recompiled](https://github.com/zonehammer/wet-recomp) and
-[Conan Recompiled](https://github.com/zonehammer/conan-recomp).
+<p align="center">
+  <a href="https://github.com/zonehammer/fightnight-recomp/releases/latest"><img src="https://img.shields.io/github/v/release/zonehammer/fightnight-recomp?label=release&color=c8102e" alt="Latest release"></a>
+  <a href="https://github.com/zonehammer/fightnight-recomp/actions/workflows/windows.yml"><img src="https://img.shields.io/github/actions/workflow/status/zonehammer/fightnight-recomp/windows.yml?branch=main&label=build" alt="Build status"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-1d4fb8" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-d9b44a" alt="MIT licence"></a>
+</p>
 
-**This repository contains no game data.** You need your own copy of Fight Night Champion (title ID
-`45410915`). The build extracts your disc and generates the C++ on your machine;
-nothing derived from the game is ever committed.
+<p align="center">
+  <a href="https://github.com/zonehammer/fightnight-recomp/releases/latest"><b>Download</b></a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#installing-windows-1011-64-bit">Installing</a> ·
+  <a href="https://github.com/zonehammer/fightnight-recomp/issues">Report a problem</a>
+</p>
+
+> [!IMPORTANT]
+> **This repository contains no game data.** You need your own copy of Fight Night Champion for
+> Xbox 360 (title ID `45410915`). Setup extracts your disc and builds the game on your PC.
+
+## Screenshots
+
+**In the ring**
+
+| | |
+|:---:|:---:|
+| <img src="docs/screenshots/prison.jpg" alt="The prison fight in Champion Mode"> | <img src="docs/screenshots/amateur.jpg" alt="An amateur fight"> |
+| <img src="docs/screenshots/body-shot.jpg" alt="A professional fight"> | <img src="docs/screenshots/title-fight.jpg" alt="Squaring up in a championship arena"> |
+
+**Fighter Lab: giant heads, in a real fight**
+
+| | |
+|:---:|:---:|
+| <img src="docs/screenshots/fighter-lab-1.jpg" alt="A fighter with a giant head takes a punch"> | <img src="docs/screenshots/fighter-lab-2.jpg" alt="Another giant head, up close"> |
+
+**Launcher**
+
+| | |
+|:---:|:---:|
+| <img src="docs/screenshots/launcher-general.jpg" alt="Launcher, General page"> | <img src="docs/screenshots/launcher-graphics.jpg" alt="Launcher, Graphics page"> |
+| <img src="docs/screenshots/launcher-performance.jpg" alt="Launcher, Performance page"> | <img src="docs/screenshots/launcher-lab.jpg" alt="Launcher, Fighter Lab"> |
+
+**The F1 menu, over a fight**
+
+| | |
+|:---:|:---:|
+| <img src="docs/screenshots/f1-lab.jpg" alt="F1 menu, Fighter Lab"> | <img src="docs/screenshots/f1-cheats.jpg" alt="F1 menu, Cheats page"> |
+| <img src="docs/screenshots/f1-graphics.jpg" alt="F1 menu, Graphics page"> | <img src="docs/screenshots/f1-display.jpg" alt="F1 menu, Display page"> |
+
+## Features
+
+| | |
+|---|---|
+| **Bare Knuckle mode** | With your own Title Update #2 and the DLC it comes in |
+| **Fighter Lab** | Change either fighter's body and stats far past the game's limits, during the fight. Ready-made fighters, and places to save your own |
+| **Gore** | More cuts, bruises and blood, up to 16x. Off by default, with a warning first |
+| **Frame rate** | 30 (the game's own) up to 360 FPS; the fights keep their right speed. 40 FPS for handhelds |
+| **Resolution** | 720p, 1440p or 4K |
+| **Picture** | SMAA and FXAA, AMD FSR and CAS, NVIDIA Image Scaling, 16x texture filtering, brightness, contrast, gamma and colour |
+| **Controls** | Xbox, PlayStation (DualSense Edge too) and other controllers with rumble, or keyboard and mouse with your own key bindings |
+| **Button prompts** | Xbox, PlayStation or keyboard / mouse, picked automatically or by you |
+| **Launcher and F1 menu** | In the game's own style; both work with a controller (Back + Start opens the F1 menu) |
+| **Cheats** | Infinite stamina and health, super punch, one-hit KO, weak opponent, no recovery, no blood stoppages and a faster round clock; off by default |
+| **Handheld preset** | One press for ROG Ally-class PCs: 720p with FSR, 40 FPS, shaders built before play |
+| **DLC** | Add your own packages from Setup or the launcher |
+| **Saves** | Backed up when you start the game; import them from Xenia or another PC |
+| **Achievements** | All of the game's own, with pop-ups |
+| **Languages** | English, German and French |
+
+F12 takes a screenshot, F6 steps through the frame rates, and holding **Back** on the pause menu quits to
+the desktop.
 
 ## Status
 
-**Playable.** Menus, Champion mode, fights and saving work. Still early: please report
-anything that goes wrong with `fightnight.log` (next to the game's exe).
+**Playable.** Menus, Champion Mode, Legacy Mode, fights, saving and DLC work. It's still early, so please
+[report](https://github.com/zonehammer/fightnight-recomp/issues) what you find, with `fightnight.log` (next to the game's exe).
+
+The Linux / Steam Deck installer builds the disc's version only: it can't add the Title Update yet. EA's
+online servers are gone, so there is no online play.
 
 ### What's new in 0.2.0
 
@@ -38,6 +100,9 @@ anything that goes wrong with `fightnight.log` (next to the game's exe).
 - **The game's messages fit a PC**: "Online" for Xbox LIVE, and "device" for the console and its
   storage, in English, French and German.
 - **Fixed a rare crash** a few seconds after starting.
+
+<details>
+<summary><b>Earlier versions</b></summary>
 
 ### What's new in 0.1.14
 
@@ -154,23 +219,7 @@ anything that goes wrong with `fightnight.log` (next to the game's exe).
 - **On-screen keyboard skipping letters fixed** for controllers that show up twice in
   Windows (an 8BitDo on its dongle, for one).
 
-## Features
-
-- Native x64 Windows build of the game's own code, no emulator.
-- Higher resolutions (`resolution_scale` 1-3: 720p, 1440p, 4K) with SMAA / FXAA, AMD FSR
-  / CAS or NVIDIA Image Scaling, and 16x anisotropic filtering.
-- **Frame rate unlock** from 30 up to 360 FPS (F6 cycles in game): only the render loop
-  speeds up, the fight simulation keeps the game's fixed 60 Hz.
-- Controllers through SDL 2.30 (Xbox, PlayStation including the DualSense Edge, and others), rumble.
-- Saves in `game\hdd` with automatic backups; achievements with pop-ups.
-- Settings overlay (F1), screenshots (F12), brightness / contrast / gamma / colour.
-  Hold **Back + Start** on a controller to open the F1 menu: d-pad or left stick moves, A picks, B goes back or closes, LB / RB change tab.
-- **Bare Knuckle mode** with your own Title Update #2 and DLC, **Fighter Lab** (bodies and stats past
-  the game's limits) and a **gore** setting.
-- Button prompts for Xbox and PlayStation controllers, or keyboard and mouse.
-- Cheats in the launcher and the F1 menu; both show the same settings and save to `fightnight.ini`.
-- Hold **Back** on the pause menu to quit to desktop.
-- Launcher with settings and one-click updates.
+</details>
 
 ## Installing (Windows 10/11, 64-bit)
 
@@ -218,6 +267,9 @@ Update* in the launcher; your saves are copied over to the updated game.
 
 ## How it works
 
+The game is made native by **static recompilation**: its PowerPC code is translated to C++ and compiled
+for x64, then run on a small runtime that plays the part of the console.
+
 1. `tools/prepare_game.py` extracts the disc into `game/extracted/`.
 2. A patched XenonRecomp translates `default.xex` into C++ files in `generated/ppc/`,
    guided by `config/FightNight_config.toml` and `config/FightNight_switch_tables.toml`
@@ -234,6 +286,7 @@ Update* in the launcher; your saves are copied over to the updated game.
 - [Xenia Canary](https://github.com/xenia-canary/xenia-canary): the resolve readback /
   downscale (fighters' kit colours) and the "Unlock FPS" game patch idea by illusion
   ([game-patches](https://github.com/xenia-canary/game-patches)).
+- [FNC Reborn](https://github.com/whompay/FNCReborn): the reference for three graphics and rounding fixes.
 - [Xenia](https://github.com/xenia-project/xenia): GPU and audio emulation, and the
   reference for the console's behaviour.
 - [SDL2](https://www.libsdl.org/), [Dear ImGui](https://github.com/ocornut/imgui),
@@ -243,10 +296,14 @@ Update* in the launcher; your saves are copied over to the updated game.
   [Barlow Condensed](https://fonts.google.com/specimen/Barlow+Condensed), the menus' fonts (SIL Open
   Font License, [docs/fonts-licence.txt](docs/fonts-licence.txt)).
 
+It is built on the runtime, launcher and tools of [WET](https://github.com/zonehammer/wet-recomp) and
+[Conan](https://github.com/zonehammer/conan-recomp), and shares its newer parts with
+[Dynasty Warriors Gundam 3](https://github.com/zonehammer/DWGundam3-Recomp).
+
 ## Legal
 
 Fight Night Champion Recompiled's own code is released under the [MIT licence](LICENSE); the third-party
-projects keep their own licences. This project contains no game code or assets and is
-intended for people who own a legitimate copy of Fight Night Champion. It is not affiliated
-with or endorsed by Electronic Arts or EA Canada. Fight Night Champion is a trademark of its
+projects keep their own licences. This project contains no game code or assets (the
+screenshots show the game running) and is intended for people who own a legitimate copy of Fight
+Night Champion. It is not affiliated with or endorsed by Electronic Arts or EA Canada. Fight Night Champion is a trademark of its
 respective owner.
